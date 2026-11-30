@@ -86,7 +86,7 @@ func TestUpdateToNewerRelease(t *testing.T) {
 
 	rel, assets := releaseWithAsset(t, "v2.0.0", "greet", map[string]string{
 		"a1.yaml": "name: greet\nexec: ./greet\n",
-		"greet":    "#!/bin/sh\n# v2\n",
+		"greet":   "#!/bin/sh\n# v2\n",
 	})
 
 	var out bytes.Buffer
@@ -229,7 +229,7 @@ func TestUpdateRefOverride(t *testing.T) {
 
 	rel, assets := releaseWithAsset(t, "v2.0.0", "greet", map[string]string{
 		"a1.yaml": "name: greet\nexec: ./greet\n",
-		"greet":    "#!/bin/sh\n# v2\n",
+		"greet":   "#!/bin/sh\n# v2\n",
 	})
 
 	err := Update(t.Context(), UpdateOptions{

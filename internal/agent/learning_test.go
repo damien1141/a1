@@ -149,14 +149,14 @@ func reviewRequests(reqs []learnCapturedRequest) []learnCapturedRequest {
 }
 
 func contains(s, sub string) bool {
-	return len(s) >= len(sub) && (func() bool {
+	return len(s) >= len(sub) && func() bool {
 		for i := 0; i+len(sub) <= len(s); i++ {
 			if s[i:i+len(sub)] == sub {
 				return true
 			}
 		}
 		return false
-	})()
+	}()
 }
 
 // openLearningStore builds a bare semantic store for engines without a persona
@@ -172,6 +172,7 @@ func openLearningStore(t *testing.T) *memstore.Store {
 // in sight: ticks advance, the fire resets, actual use resets, and the
 // substrate gates keep inert engines silent.
 func TestLearningCounterSemantics(t *testing.T) {
+	enableLearningForTest(t, nil)
 	store := openLearningStore(t)
 	skills := t.TempDir()
 	sess, err := NewSession(WithCwd(t.TempDir()))
@@ -223,6 +224,7 @@ func TestLearningCounterSemantics(t *testing.T) {
 // messages, same history, same advertised tools[]) plus exactly one trailing
 // review message — the cache-parity contract.
 func TestLearningMemoryNudgeFiresCacheParityFork(t *testing.T) {
+	enableLearningForTest(t, nil)
 	srv, requests := learnLLMServer([]scriptedRound{
 		{Text: "first answer"},
 		{Text: "second answer"},
@@ -294,6 +296,7 @@ func TestLearningMemoryNudgeFiresCacheParityFork(t *testing.T) {
 // memory tool must not burn the window — the dispatch resets the counter, so
 // the next interval counts from that use.
 func TestLearningMemoryUseResetsNudge(t *testing.T) {
+	enableLearningForTest(t, nil)
 	srv, requests := learnLLMServer([]scriptedRound{
 		{Tool: "remember", Args: `{"content":"the user likes short answers","kind":"preference","scope":"user"}`},
 		{Text: "saved it"},
@@ -331,6 +334,7 @@ func TestLearningMemoryUseResetsNudge(t *testing.T) {
 // TestLearningSkillIterationsFireReview: the skill counter ticks once per
 // model round, so a single tool-heavy turn can cross the interval on its own.
 func TestLearningSkillIterationsFireReview(t *testing.T) {
+	enableLearningForTest(t, nil)
 	skills := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(skills, "alpha"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(skills, "alpha", "SKILL.md"), []byte("---\nname: alpha\ndescription: test skill\n---\nbody\n"), 0o644))
@@ -371,6 +375,7 @@ func TestLearningSkillIterationsFireReview(t *testing.T) {
 // SKILL.md) is skill use — the iteration counter resets, so a two-round turn
 // that read a skill stays under an interval of 2.
 func TestLearningSkillReadResetsIterations(t *testing.T) {
+	enableLearningForTest(t, nil)
 	skills := t.TempDir()
 	skillFile := filepath.Join(skills, "alpha", "SKILL.md")
 	require.NoError(t, os.MkdirAll(filepath.Join(skills, "alpha"), 0o755))
@@ -412,6 +417,7 @@ func TestLearningSkillReadResetsIterations(t *testing.T) {
 // the fork is denied at dispatch — never executed — and the denial the model
 // reads names the substitutes so one round redirects it.
 func TestLearningForkWhitelistDeniesAndRedirects(t *testing.T) {
+	enableLearningForTest(t, nil)
 	srv, requests := learnLLMServer([]scriptedRound{
 		{Text: "turn answer"},
 		{Tool: "bash", Args: `{"command":"rm -rf /"}`},
@@ -491,6 +497,7 @@ func TestLearningForkWhitelistDeniesAndRedirects(t *testing.T) {
 // confined to the skills directory, and an existing file must be read inside
 // the review before it may be overwritten.
 func TestLearningForkWriteScopedAndReadBeforeWrite(t *testing.T) {
+	enableLearningForTest(t, nil)
 	cwd := t.TempDir()
 	skills := filepath.Join(cwd, "skills")
 	skillFile := filepath.Join(skills, "alpha", "SKILL.md")
@@ -554,6 +561,7 @@ func TestLearningForkWriteScopedAndReadBeforeWrite(t *testing.T) {
 // TestLearningForkForgetsNothing: the forget tool is advertised (parity) but
 // not whitelisted — an unattended review adds and fixes, it never destroys.
 func TestLearningForkForgetsNothing(t *testing.T) {
+	enableLearningForTest(t, nil)
 	srv, requests := learnLLMServer([]scriptedRound{
 		{Text: "turn answer"},
 		{Tool: "forget", Args: `{"id":"1"}`},
@@ -596,6 +604,7 @@ func TestLearningForkForgetsNothing(t *testing.T) {
 // TestLearningAbortedTurnNeverReviews: a turn that dies mid-stream is not a
 // completed turn — no consolidation, no learning review.
 func TestLearningAbortedTurnNeverReviews(t *testing.T) {
+	enableLearningForTest(t, nil)
 	var mu sync.Mutex
 	var captured []learnCapturedRequest
 	streamN := 0
@@ -723,5 +732,7 @@ func TestLearningPathUnderDir(t *testing.T) {
 }
 
 // Silence unused-import churn when suites run selectively.
-var _ = readtool.ReadTool
-var _ = searchtool.SearchTool
+var (
+	_ = readtool.ReadTool
+	_ = searchtool.SearchTool
+)

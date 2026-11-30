@@ -17,6 +17,7 @@ interface Props {
   onOpenPermissionInfo: () => void; // open APPA info modal
   onCompact: () => void;           // trigger compaction
   onOpenContext: () => void;       // open context breakdown modal
+  balance?: string;                // remaining provider balance, "" hides it
 }
 
 // Footer mirrors the TUI's FooterChrome: a single bottom row that surfaces
@@ -40,6 +41,7 @@ export function Footer({
   onOpenPermissionInfo,
   onCompact,
   onOpenContext,
+  balance,
 }: Props) {
   // Model label: show "model · think" when both are set, else just model.
   // Empty model means "project default" — render as "default" so the chip
@@ -111,6 +113,14 @@ export function Footer({
             title="Context window · click for breakdown"
             onClick={onOpenContext}
           />
+        )}
+        {balance && (
+          // Beside the context chip, separated by a dot: both answer "how much
+          // room is left". Balance only — daily spend answered a question nobody
+          // asked and took width the context figure needs.
+          <span class="text-ink-muted text-[11px] px-1 select-none" title="Provider balance remaining">
+            · {balance}
+          </span>
         )}
         <FooterAction
           label="compact"

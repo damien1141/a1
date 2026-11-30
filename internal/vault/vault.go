@@ -209,7 +209,8 @@ func (v *Vault) MetaGet(key string) (string, error) {
 func (v *Vault) MetaSet(key, value string) error {
 	if _, err := v.db.Exec(
 		`INSERT INTO vault_meta (key, value) VALUES (?, ?)
-		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value); err != nil {
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value,
+	); err != nil {
 		return fmt.Errorf("vault: meta set %s: %w", key, err)
 	}
 	return nil

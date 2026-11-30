@@ -437,20 +437,30 @@ func TestRetrieve_Ranking_Differential(t *testing.T) {
 	positive, negative := 0.6, -0.4
 	id1 := seedTrace(t, s, NewTrace{Content: "alpha bravo charlie delta", Kind: "fact", Scope: "user", Salience: 0.9})
 	id2 := seedTrace(t, s, NewTrace{Content: "echo foxtrot golf", Kind: "preference", Scope: "user", Salience: 0.1})
-	id3 := seedTrace(t, s, NewTrace{Content: "the user is a night owl who ships on fridays",
-		Kind: "identity", Scope: "user", Salience: 0.3, Valence: &positive, Ctx: EncodingCtx{Tod: 23}})
-	id4 := seedTrace(t, s, NewTrace{Content: "hotel india juliet", Kind: "fact", Scope: "user",
-		Salience: 0.5, Valence: &negative})
-	id5 := seedTrace(t, s, NewTrace{Content: "deploys use make release never make deploy",
-		Kind: "fact", Scope: "project", Project: &turbine, Salience: 0.4,
-		Ctx: EncodingCtx{Project: turbine, Tod: 10}})
+	id3 := seedTrace(t, s, NewTrace{
+		Content: "the user is a night owl who ships on fridays",
+		Kind:    "identity", Scope: "user", Salience: 0.3, Valence: &positive, Ctx: EncodingCtx{Tod: 23},
+	})
+	id4 := seedTrace(t, s, NewTrace{
+		Content: "hotel india juliet", Kind: "fact", Scope: "user",
+		Salience: 0.5, Valence: &negative,
+	})
+	id5 := seedTrace(t, s, NewTrace{
+		Content: "deploys use make release never make deploy",
+		Kind:    "fact", Scope: "project", Project: &turbine, Salience: 0.4,
+		Ctx: EncodingCtx{Project: turbine, Tod: 10},
+	})
 	id6 := seedTrace(t, s, NewTrace{Content: "kilo lima mike november", Kind: "beat", Scope: "project", Salience: 0.2})
 	id7 := seedTrace(t, s, NewTrace{Content: "oscar papa quebec", Kind: "fact", Scope: "global", Salience: 0.6})
-	id8 := seedTrace(t, s, NewTrace{Content: "romeo sierra tango", Kind: "fact", Scope: "project",
-		Project: &turbine, Salience: 0.7, Ctx: EncodingCtx{Project: "/home/dev/src/turbine", Tod: 8}})
+	id8 := seedTrace(t, s, NewTrace{
+		Content: "romeo sierra tango", Kind: "fact", Scope: "project",
+		Project: &turbine, Salience: 0.7, Ctx: EncodingCtx{Project: "/home/dev/src/turbine", Tod: 8},
+	})
 	id9 := seedTrace(t, s, NewTrace{Content: "uniform victor whiskey", Kind: "fact", Scope: "user", Salience: 0.8})
-	id10 := seedTrace(t, s, NewTrace{Content: "xray yankee zulu baking bread at altitude",
-		Kind: "affect", Scope: "user", Salience: 0.25})
+	id10 := seedTrace(t, s, NewTrace{
+		Content: "xray yankee zulu baking bread at altitude",
+		Kind:    "affect", Scope: "user", Salience: 0.25,
+	})
 	id11 := seedTrace(t, s, NewTrace{Content: "the kettle sings at dawn", Kind: "bit", Scope: "user", Salience: 0.15})
 
 	// Hostile rows straight via SQL: a cooled trace and an inactive one.
@@ -521,8 +531,10 @@ func TestRetrieve_MoodCongruency_Differential(t *testing.T) {
 	veryPos := 0.9
 	idA := seedTrace(t, s, NewTrace{Content: "alpha alpha bravo bravo", Kind: "fact", Scope: "user", Salience: 0.9})
 	idB := seedTrace(t, s, NewTrace{Content: "charlie charlie delta delta", Kind: "fact", Scope: "user", Salience: 0.8})
-	idC := seedTrace(t, s, NewTrace{Content: "echo echo foxtrot foxtrot", Kind: "fact", Scope: "user",
-		Salience: 0.5, Valence: &veryPos})
+	idC := seedTrace(t, s, NewTrace{
+		Content: "echo echo foxtrot foxtrot", Kind: "fact", Scope: "user",
+		Salience: 0.5, Valence: &veryPos,
+	})
 
 	rows := loadRefRows(t, s)
 	now := time.Now()
@@ -566,15 +578,31 @@ func TestRetrieve_MoodCongruency_Differential(t *testing.T) {
 // raw timestamps, including the strict-inequality boundaries, then compared
 // with the cool_passes Decay leaves behind after two passes.
 func TestDecay_Rule_Differential(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "decay.db"), FakeEmbedder{DimCount: 8}, DefaultParams())
+	s, err := Open(filepath.Join(t.TempDir(), "decay.db"), FakeEmbedder{DimCount: 256}, DefaultParams())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
+	// Seven DISTINCT ids are required: the rules below address rows by id, and
+	// rehearsals is keyed (memory_id, at), so two ids sharing a timestamp is a
+	// constraint violation rather than a decay outcome.
+	//
+	// The synthetic embedder is a bag-of-words hash, so at DimCount 8 these short
+	// probes collide (cos ~0.92 for "number 0" vs "number 1") and Insert's
+	// lexical-merge path folds them. That makes the fixture test dedupe instead of
+	// decay. Asserting distinctness here keeps the two concerns apart: if a probe
+	// ever merges, this fails with the reason rather than as a UNIQUE violation
+	// three statements later.
 	ids := make([]int64, 7)
+	seen := map[int64]bool{}
 	for i := range ids {
-		ids[i] = seedTrace(t, s, NewTrace{
+		id := seedTrace(t, s, NewTrace{
 			Content: fmt.Sprintf("decay probe number %d", i), Kind: "fact", Scope: "user", Salience: 0.3,
 		})
+		require.False(t, seen[id],
+			"probe %d (content %q) merged into an existing row — the fixture needs 7 distinct ids, "+
+				"so the embedder must keep them apart", i, fmt.Sprintf("decay probe number %d", i))
+		seen[id] = true
+		ids[i] = id
 	}
 
 	now := time.Now().UTC()

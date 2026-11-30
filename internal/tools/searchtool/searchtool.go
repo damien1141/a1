@@ -61,9 +61,14 @@ grep|find|graph|rank delegate to those tools with their own params
 (grep/find take pattern, not query).
 
 Empty query + path lists that directory (entries with size + mtime).
-glob filters every plane, e.g. "*.go". literal:true treats the query
-as plain text instead of a regex. pattern is accepted as an alias for
-query.`
+glob filters every plane, e.g. "*.go". exclude DROPS files by glob
+(e.g. "*_test.go", "vendor/*") — the "where is X, but not in tests"
+query. literal:true treats the query as plain text instead of a regex.
+pattern is accepted as an alias for query.
+
+count:true returns per-file match counts instead of the lines — use it
+for "how many places" questions, since it costs one number per file
+rather than a line per match.`
 
 // SearchTool returns the combined search tool definition + handler.
 func SearchTool() tooldef.Tool {
@@ -106,6 +111,14 @@ func SearchTool() tooldef.Tool {
 					"context": llm.Object{
 						"type":        "integer",
 						"description": "Lines of context around each text match, marked with ·. Example: 2",
+					},
+					"exclude": llm.Object{
+						"type":        "string",
+						"description": "Drop files matching this glob, e.g. \"*_test.go\" or \"vendor/*\". Applies to every mode.",
+					},
+					"count": llm.Object{
+						"type":        "boolean",
+						"description": "Return only per-file match counts instead of matching lines. Use for \"how many places\" questions.",
 					},
 					"ignoreCase": llm.Object{
 						"type":        "boolean",
@@ -153,6 +166,14 @@ type searchInput struct {
 	Context    int    `json:"context,omitempty"`
 	IgnoreCase bool   `json:"ignoreCase,omitempty"`
 	Rescan     bool   `json:"rescan,omitempty"`
+	// Exclude drops files matching a glob — "find X but not in tests" is an
+	// everyday query that previously forced a drop to bash. Applied to every
+	// plane as an rg --glob negation.
+	Exclude string `json:"exclude,omitempty"`
+	// Count returns only per-file match counts instead of every matching line.
+	// The cheapest way to answer "how many places", and a N-files × 1-number
+	// result instead of N lines in context.
+	Count bool `json:"count,omitempty"`
 }
 
 // planeOpts carries the text-plane knobs (and the glob that also gates the
@@ -162,6 +183,8 @@ type planeOpts struct {
 	literal    bool
 	context    int
 	glob       string
+	exclude    string
+	count      bool
 }
 
 // fileHit aggregates everything the three planes returned for one file.
@@ -279,6 +302,8 @@ func runSearch(ctx context.Context, input json.RawMessage) (tooldef.Result, erro
 		literal:    in.Literal,
 		context:    max(in.Context, 0),
 		glob:       strings.TrimSpace(in.Glob),
+		exclude:    strings.TrimSpace(in.Exclude),
+		count:      in.Count,
 	}
 
 	// Decide which planes to run. In auto mode the query shape picks the
@@ -339,7 +364,12 @@ func runSearch(ctx context.Context, input json.RawMessage) (tooldef.Result, erro
 		return tooldef.Result{Content: content, Detail: detail, Output: content}, nil
 	}
 
-	content := renderSearchResults(ranked, query, mode, total)
+	var content string
+	if in.Count {
+		content = renderCountResults(ranked, query, mode, total)
+	} else {
+		content = renderSearchResults(ranked, query, mode, total)
+	}
 	planesUsed := []string{}
 	if runText {
 		planesUsed = append(planesUsed, "text")
@@ -417,6 +447,15 @@ func runTextPlane(ctx context.Context, root, query string, po planeOpts, hits ma
 	}
 	if po.glob != "" {
 		args = append(args, "--glob", po.glob)
+	}
+	if po.exclude != "" {
+		// rg negation: a leading ! excludes. Accepted with or without the bang so
+		// the model does not have to know rg's syntax.
+		pattern := po.exclude
+		if !strings.HasPrefix(pattern, "!") {
+			pattern = "!" + pattern
+		}
+		args = append(args, "--glob", pattern)
 	}
 	args = append(args, "--", query, root)
 
@@ -708,6 +747,31 @@ func shortPath(p string) string {
 // file gets an @file header with the planes that hit; textless hits show
 // size + mtime; text hits show the ordered match/context lines (matches
 // with |, context with ·) up to the per-file match cap.
+// renderCountResults answers "how many places" without pulling every matching
+// line into context: per-file counts plus a total. Exactly the small-model win —
+// N files × one number instead of N lines.
+func renderCountResults(ranked []*fileHit, query, mode string, total int) string {
+	var sb strings.Builder
+	planesStr := strings.Join(planesFromMode(mode), "+")
+	sum := 0
+	for _, h := range ranked {
+		sum += len(h.textLines)
+	}
+	sb.WriteString(fmt.Sprintf("search %q — %d matches in %d files (%s, counts only)",
+		query, sum, len(ranked), planesStr))
+	if total > len(ranked) {
+		sb.WriteString(fmt.Sprintf(" of %d — raise limit to count the rest", total))
+	}
+	sb.WriteString("\n")
+	sb.WriteString(strings.Repeat("=", 60))
+	sb.WriteString("\n\n")
+	for _, h := range ranked {
+		sb.WriteString(fmt.Sprintf("%5d  %s\n", len(h.textLines), h.rel))
+	}
+	sb.WriteString("\nDrop count:true to see the matching lines.")
+	return sb.String()
+}
+
 func renderSearchResults(ranked []*fileHit, query, mode string, total int) string {
 	var sb strings.Builder
 	planesStr := strings.Join(planesFromMode(mode), "+")

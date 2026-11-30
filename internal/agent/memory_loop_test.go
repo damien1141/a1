@@ -256,8 +256,10 @@ func newMemoryLoopEngine(t *testing.T, pstore *persona.Store, serverURL string, 
 	return eng
 }
 
-const solisMemory = "The user's name is Solis and they build Go agent harnesses."
-const solisOps = `{"ops":[{"operation":"CREATE","content":"` + solisMemory + `","kind":"fact","scope":"user"}]}`
+const (
+	solisMemory = "The user's name is Solis and they build Go agent harnesses."
+	solisOps    = `{"ops":[{"operation":"CREATE","content":"` + solisMemory + `","kind":"fact","scope":"user"}]}`
+)
 
 // TestLoopMemoryOutletFiresOnToolTurn is the end-to-end disproof of the
 // "turns with tool calls never reach consolidation" suspicion: a turn that

@@ -177,7 +177,7 @@ func isEssayType(docType string) bool {
 
 // renderDocumentHTML generates HTML for any document type. Kami-styled
 // for business docs, plain white for academic essays.
-func renderDocumentHTML(docType string, title string, sections []docSection) string {
+func renderDocumentHTML(docType, title string, sections []docSection) string {
 	if isEssayType(docType) {
 		return renderEssayHTML(docType, title, sections)
 	}
@@ -185,7 +185,7 @@ func renderDocumentHTML(docType string, title string, sections []docSection) str
 }
 
 // renderDocumentDOCX generates DOCX for any document type.
-func renderDocumentDOCX(docType string, title string, sections []docSection, path string) error {
+func renderDocumentDOCX(docType, title string, sections []docSection, path string) error {
 	if isEssayType(docType) {
 		return renderEssayDOCX(docType, title, sections, path)
 	}
@@ -195,7 +195,7 @@ func renderDocumentDOCX(docType string, title string, sections []docSection, pat
 // renderKamiHTML generates the Kami-styled HTML for business documents.
 // All non-essay types share the same warm-palette template; the doc type
 // only affects the cover layout and section density.
-func renderKamiHTML(docType string, title string, sections []docSection) string {
+func renderKamiHTML(docType, title string, sections []docSection) string {
 	fontFace := fontFaceCSS()
 
 	// Compact layout for one-pagers; generous for proposals/reports.
@@ -284,7 +284,7 @@ func docTypeLabel(docType string) string {
 }
 
 // renderKamiDOCX generates the Kami-styled DOCX for business documents.
-func renderKamiDOCX(docType string, title string, sections []docSection, path string) error {
+func renderKamiDOCX(docType, title string, sections []docSection, path string) error {
 	cfg := kamiDOCXConfig()
 	doc := newDOCX(cfg)
 
@@ -330,7 +330,7 @@ func renderKamiDOCX(docType string, title string, sections []docSection, path st
 // renderEssayHTML generates plain white-page HTML for academic essays.
 // MLA: no title page, 4-line header (name, instructor, course, date).
 // Chicago: title page, footnotes.
-func renderEssayHTML(docType string, title string, sections []docSection) string {
+func renderEssayHTML(docType, title string, sections []docSection) string {
 	var body strings.Builder
 	for _, s := range sections {
 		if s.Heading != "" && s.Heading != "Overview" {
@@ -409,7 +409,7 @@ html, body {
 }
 
 // renderEssayDOCX generates a DOCX in academic essay format.
-func renderEssayDOCX(docType string, title string, sections []docSection, path string) error {
+func renderEssayDOCX(docType, title string, sections []docSection, path string) error {
 	cfg := essayDOCXConfig()
 	doc := newDOCX(cfg)
 

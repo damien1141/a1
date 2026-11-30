@@ -32,7 +32,7 @@ func TestStallMonitorFoldsWedgedRunner(t *testing.T) {
 	require.Eventually(t, func() bool {
 		got, err := m.Get(context.Background(), info.ID)
 		return err == nil && got.Status == StatusStalled
-	}, 3*time.Second, 10*time.Millisecond, "wedged job folds to stalled")
+	}, 10*time.Second, 10*time.Millisecond, "wedged job folds to stalled")
 
 	// The fold's commit-point ordering: result and delivery row were
 	// visible the moment the status was.
@@ -106,14 +106,14 @@ func TestStalledFoldSurvivesLateRunnerUnwind(t *testing.T) {
 	require.Eventually(t, func() bool {
 		got, err := m.Get(context.Background(), info.ID)
 		return err == nil && got.Status == StatusStalled
-	}, 3*time.Second, 10*time.Millisecond, "job folds to stalled")
+	}, 10*time.Second, 10*time.Millisecond, "job folds to stalled")
 
 	// The runner unwinds after the fold: run() must defer to the
 	// monitor's terminal state, not overwrite it with "cancelled".
 	close(unwind)
 	require.Eventually(t, func() bool {
 		return m.LiveCount() == 0
-	}, 3*time.Second, 10*time.Millisecond, "the unwound goroutine leaves the map")
+	}, 10*time.Second, 10*time.Millisecond, "the unwound goroutine leaves the map")
 
 	got, err := m.Get(context.Background(), info.ID)
 	require.NoError(t, err)

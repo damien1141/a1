@@ -64,7 +64,8 @@ func TestRunSearch_LimitCapsFiles(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		require.NoError(t, os.WriteFile(
 			filepath.Join(root, "file"+string(rune('a'+i))+".go"),
-			[]byte("package main\n\nfunc Foo() {}\n"), 0o644))
+			[]byte("package main\n\nfunc Foo() {}\n"), 0o644,
+		))
 	}
 	raw, _ := json.Marshal(searchInput{Query: "Foo", Mode: "text", Path: root, Limit: 2})
 	out, err := runSearch(t.Context(), raw)

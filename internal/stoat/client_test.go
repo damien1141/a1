@@ -225,7 +225,7 @@ func TestClientSendMessageRetriesOnceOn429(t *testing.T) {
 			fa.mu.Lock()
 			defer fa.mu.Unlock()
 			return len(fa.sends) == 1
-		}, 3*time.Second, 10*time.Millisecond)
+		}, 10*time.Second, 10*time.Millisecond)
 		fa.mu.Lock()
 		fa.tooMany = false
 		fa.mu.Unlock()

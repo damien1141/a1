@@ -275,7 +275,7 @@ func firstLine(s string, max int) string {
 // one denial redirects instead of starting a storm (hermes #61521: ~142
 // denials over two days on one deployment before the message learned to
 // point at the alternative).
-func forkDenyMessage(tool string, skillRoot string, memoryLive bool) string {
+func forkDenyMessage(tool, skillRoot string, memoryLive bool) string {
 	var subs []string
 	subs = append(subs, "read/search to inspect")
 	if skillRoot != "" {

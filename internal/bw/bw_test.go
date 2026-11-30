@@ -16,7 +16,7 @@ import (
 func fakeDaemon(t *testing.T, fn func(bin string, args []string) ([]byte, error)) {
 	t.Helper()
 	orig := RunCommand
-	RunCommand = func(_ context.Context, bin string, args []string, _ []string) ([]byte, error) {
+	RunCommand = func(_ context.Context, bin string, args, _ []string) ([]byte, error) {
 		return fn(bin, args)
 	}
 	t.Cleanup(func() { RunCommand = orig })

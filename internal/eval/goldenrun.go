@@ -57,7 +57,21 @@ type GoldenOptions struct {
 	// under <BaseDir>/sessions/<task>/. Empty uses a temp dir (the run is
 	// then disposable; history still lands in the vault).
 	BaseDir string
+	// Pace is how long to wait between tasks. Zero disables pacing.
+	//
+	// The suite is 20 sequential conversations, and an unthrottled run hits 429
+	// about two-thirds of the way through — the first measured run stopped at 13
+	// of 20 with "Rate limit exceeded". Spacing trades a few seconds for a
+	// complete measurement, which is the whole point of running it.
+	Pace time.Duration
+	// RetryDelay is the backoff before re-attempting a task that failed with a
+	// retryable rate limit (0 = no retries). Capped at retryLimit total attempts.
+	RetryDelay time.Duration
 }
+
+// retryLimit bounds how many times one task is re-attempted on a rate limit. A
+// suite that retries forever hides a genuinely exhausted quota.
+const retryLimit = 3
 
 // GoldenTaskResult is one task's outcome.
 type GoldenTaskResult struct {
@@ -122,14 +136,71 @@ func RunGolden(ctx context.Context, opts GoldenOptions) (GoldenReport, error) {
 	}
 
 	report := GoldenReport{Variant: variant, Model: model.Name}
+	ran := 0
 	for _, task := range golden.Tasks {
 		if len(opts.Only) > 0 && !containsString(opts.Only, task.ID) {
 			continue
 		}
-		res := runGoldenTask(ctx, cfg, model, task, base, opts, db)
+		// Pace the suite. A 20-task run is 20 conversations back to back, and a
+		// free tier answers roughly the first dozen before it starts returning 429
+		// — which is what truncated the first real run at 13 of 20. Spacing costs a
+		// few seconds per task and buys a complete measurement.
+		if ran > 0 && opts.Pace > 0 {
+			select {
+			case <-ctx.Done():
+				return report, ctx.Err()
+			case <-time.After(opts.Pace):
+			}
+		}
+		res := runGoldenTaskWithRetry(ctx, cfg, model, task, base, opts, db)
 		report.Results = append(report.Results, res)
+		ran++
 	}
 	return report, nil
+}
+
+// runGoldenTaskWithRetry re-attempts a task that failed on a retryable rate
+// limit. Only rate limits: retrying a task the model genuinely could not solve
+// would multiply cost for the same answer, and retrying a compile failure would
+// hide it.
+func runGoldenTaskWithRetry(
+	ctx context.Context,
+	cfg *project.Config,
+	model llm.ModelConfig,
+	task golden.Task,
+	base string,
+	opts GoldenOptions,
+	db *sql.DB,
+) GoldenTaskResult {
+	res := runGoldenTask(ctx, cfg, model, task, base, opts, db)
+	if opts.RetryDelay <= 0 || res.Err == "" {
+		return res
+	}
+	for attempt := 1; attempt < retryLimit; attempt++ {
+		if !isRetryableLimit(res.Err) {
+			return res
+		}
+		select {
+		case <-ctx.Done():
+			return res
+		case <-time.After(opts.RetryDelay):
+		}
+		res = runGoldenTask(ctx, cfg, model, task, base, opts, db)
+	}
+	return res
+}
+
+// isRetryableLimit reports whether a task error is a rate limit worth waiting out.
+//
+// Deliberately string-based rather than reaching into the LLM layer's classifier:
+// the error has already been flattened into res.Err for the report, and a
+// narrow match on the two phrasings the provider uses keeps this from retrying
+// things it should not.
+func isRetryableLimit(msg string) bool {
+	m := strings.ToLower(msg)
+	return strings.Contains(m, "429") ||
+		strings.Contains(m, "rate limit") ||
+		strings.Contains(m, "too many requests")
 }
 
 // runGoldenTask executes one task: fresh workspace from the fixture, one

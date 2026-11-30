@@ -20,7 +20,7 @@ import (
 // same resolved shell, with the stdlib's own fork/exec, capture, and
 // exit-code machinery. It returns the combined output and the exit status
 // code (0 on clean exit).
-func directShell(t *testing.T, ctx context.Context, command string, dir string) (string, int) {
+func directShell(t *testing.T, ctx context.Context, command, dir string) (string, int) {
 	t.Helper()
 	cfg, err := resolveShellConfig()
 	require.NoError(t, err)

@@ -123,7 +123,7 @@ func TestInstallFromReleaseArchive(t *testing.T) {
 	archivePath := filepath.Join(t.TempDir(), assetName)
 	require.NoError(t, writePluginTarGz(archivePath, map[string]string{
 		"a1.yaml": "name: greet\nexec: ./greet\n",
-		"greet":    "#!/bin/true\n",
+		"greet":   "#!/bin/true\n",
 	}))
 	sum := mustSHA256(t, archivePath)
 	sumsBody := sum + "  " + assetName + "\n"

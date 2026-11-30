@@ -38,7 +38,23 @@ type ConfigDoc struct {
 	// from this document entirely, so editing any other setting in the web
 	// editor rewrote the whole config WITHOUT it — a configured SearXNG URL
 	// was silently deleted by an unrelated save.
-	Search   *SearchDoc   `yaml:"search,omitempty" json:"search,omitempty"`
+	Search *SearchDoc `yaml:"search,omitempty" json:"search,omitempty"`
+	// Learning gates the auto-learning loop (background reviews that write
+	// memories and author skills). Absent = off: a configured skills directory
+	// is not consent to write into it.
+	Learning *LearningDoc `yaml:"learning,omitempty" json:"learning,omitempty"`
+	// Compaction selects how context is reduced when the window fills.
+	Compaction *CompactionDoc `yaml:"compaction,omitempty" json:"compaction,omitempty"`
+	// Usage points at the provider whose spend and balance the surfaces show.
+	Usage *UsageDoc `yaml:"usage,omitempty" json:"usage,omitempty"`
+	// Memory selects the memory write path.
+	Memory *MemoryDoc `yaml:"memory,omitempty" json:"memory,omitempty"`
+	// Matrix, Stoat and Discord are the chat bridges. Each carries a credential,
+	// so an omitted block MUST carry the file's value — the same protection every
+	// other section needs (four separate data-loss bugs during the context pass).
+	Matrix   *MatrixDoc   `yaml:"matrix,omitempty"  json:"matrix,omitempty"`
+	Stoat    *StoatDoc    `yaml:"stoat,omitempty"   json:"stoat,omitempty"`
+	Discord  *DiscordDoc  `yaml:"discord,omitempty" json:"discord,omitempty"`
 	Jev      *JevDoc      `yaml:"jev,omitempty"             json:"jev,omitempty"`
 	Browser  *BrowserDoc  `yaml:"browser,omitempty"         json:"browser,omitempty"`
 	Personal *PersonalDoc `yaml:"personal,omitempty"       json:"personal,omitempty"`
@@ -61,19 +77,23 @@ type ConfigDoc struct {
 // same reason BrowserDoc.Proxy is — a field the editor form does not know
 // about must still survive a full-document save.
 type ModelDoc struct {
-	Name          string            `yaml:"name"                     json:"name"`
-	APIKey        string            `yaml:"api_key"                  json:"apiKey"`
-	APIKeys       []string          `yaml:"api_keys,omitempty"       json:"apiKeys,omitempty"`
-	BaseURL       string            `yaml:"base_url"                 json:"baseUrl"`
-	ContextWindow *int              `yaml:"context_window,omitempty" json:"contextWindow,omitempty"`
-	ImageEnabled  *bool             `yaml:"image_enabled,omitempty"  json:"imageEnabled,omitempty"`
-	API           string            `yaml:"api,omitempty"            json:"api,omitempty"`
-	ThinkEnabled  *bool             `yaml:"think_enabled,omitempty"  json:"thinkEnabled,omitempty"`
-	ThinkLevel    string            `yaml:"think_level,omitempty"    json:"thinkLevel,omitempty"`
-	PersonalRead  *bool             `yaml:"personal_read,omitempty"  json:"personalRead,omitempty"`
-	PersonalWrite *bool             `yaml:"personal_write,omitempty" json:"personalWrite,omitempty"`
-	Headers       map[string]string `yaml:"headers,omitempty"        json:"headers,omitempty"`
-	Default       bool              `yaml:"default,omitempty"        json:"default,omitempty"`
+	Name          string   `yaml:"name"                     json:"name"`
+	APIKey        string   `yaml:"api_key"                  json:"apiKey"`
+	APIKeys       []string `yaml:"api_keys,omitempty"       json:"apiKeys,omitempty"`
+	BaseURL       string   `yaml:"base_url"                 json:"baseUrl"`
+	ContextWindow *int     `yaml:"context_window,omitempty" json:"contextWindow,omitempty"`
+	ImageEnabled  *bool    `yaml:"image_enabled,omitempty"  json:"imageEnabled,omitempty"`
+	API           string   `yaml:"api,omitempty"            json:"api,omitempty"`
+	ThinkEnabled  *bool    `yaml:"think_enabled,omitempty"  json:"thinkEnabled,omitempty"`
+	ThinkLevel    string   `yaml:"think_level,omitempty"    json:"thinkLevel,omitempty"`
+	PersonalRead  *bool    `yaml:"personal_read,omitempty"  json:"personalRead,omitempty"`
+	PersonalWrite *bool    `yaml:"personal_write,omitempty" json:"personalWrite,omitempty"`
+	// Description is a human note on what this model is good at. It is the text a
+	// sub-agent role selector reads when choosing a model for a task; it is never
+	// sent to the model itself.
+	Description string            `yaml:"description,omitempty"    json:"description,omitempty"`
+	Headers     map[string]string `yaml:"headers,omitempty"        json:"headers,omitempty"`
+	Default     bool              `yaml:"default,omitempty"        json:"default,omitempty"`
 }
 
 // PermDoc describes permissions settings.
@@ -105,6 +125,17 @@ type AgentsModelsDoc struct {
 	Explore string `yaml:"explore" json:"explore,omitempty"`
 	Review  string `yaml:"review"  json:"review,omitempty"`
 	Worker  string `yaml:"worker"  json:"worker,omitempty"`
+	// Candidates widens a role's choice: with two or more names the decision model
+	// picks per task from each model's `description`. One name, or none, keeps the
+	// static field above and no model call is made.
+	Candidates *AgentsCandidatesDoc `yaml:"candidates,omitempty" json:"candidates,omitempty"`
+}
+
+// AgentsCandidatesDoc is the per-role candidate pool.
+type AgentsCandidatesDoc struct {
+	Explore []string `yaml:"explore,omitempty" json:"explore,omitempty"`
+	Review  []string `yaml:"review,omitempty"  json:"review,omitempty"`
+	Worker  []string `yaml:"worker,omitempty"  json:"worker,omitempty"`
 }
 
 // SemanticSearchDoc describes semantic search settings.
@@ -119,6 +150,68 @@ type SearchDoc struct {
 	// SearxngURL is a self-hosted SearXNG base ("http://127.0.0.1:8888").
 	// Empty leaves the engine unregistered.
 	SearxngURL string `yaml:"searxng_url,omitempty" json:"searxngUrl,omitempty"`
+}
+
+// UsageDoc configures provider spend/balance reporting.
+type UsageDoc struct {
+	Provider         string  `yaml:"provider,omitempty"          json:"provider,omitempty"`
+	BaseURL          string  `yaml:"base_url,omitempty"          json:"baseUrl,omitempty"`
+	APIKey           string  `yaml:"api_key,omitempty"           json:"apiKey,omitempty"`
+	RefreshSec       int     `yaml:"refresh_sec,omitempty"       json:"refreshSec,omitempty"`
+	MonthlyBudgetUsd float64 `yaml:"monthly_budget_usd,omitempty" json:"monthlyBudgetUsd,omitempty"`
+}
+
+// MemoryDoc selects how memories are written.
+type MemoryDoc struct {
+	// Extractor is "" or "extractor" (default, decision-model chunk extractor) or
+	// "consolidation" (the previous one-LLM-completion-per-N-turns path).
+	Extractor string `yaml:"extractor,omitempty" json:"extractor,omitempty"`
+	// DedupeBand is "", "merge", "log", or "off" — what the decision model may do
+	// about an ambiguous similarity match.
+	DedupeBand string `yaml:"dedupe_band,omitempty" json:"dedupeBand,omitempty"`
+	// CompletionNudge is "", "off", "log", or "on" — whether a decision model may
+	// re-open a turn it judges unfinished. Off by default: the fixture measures two
+	// over-nudges in ten, and those cost the user a round trip.
+	CompletionNudge string `yaml:"completion_nudge,omitempty" json:"completionNudge,omitempty"`
+}
+
+// MatrixDoc configures the Matrix bridge.
+type MatrixDoc struct {
+	Homeserver  string `yaml:"homeserver,omitempty"   json:"homeserver,omitempty"`
+	User        string `yaml:"user,omitempty"         json:"user,omitempty"`
+	AccessToken string `yaml:"access_token,omitempty" json:"accessToken,omitempty"`
+	Password    string `yaml:"password,omitempty"     json:"password,omitempty"`
+	Room        string `yaml:"room,omitempty"         json:"room,omitempty"`
+}
+
+// StoatDoc configures the Stoat bridge.
+type StoatDoc struct {
+	Token   string `yaml:"token,omitempty"   json:"token,omitempty"`
+	Channel string `yaml:"channel,omitempty" json:"channel,omitempty"`
+	API     string `yaml:"api,omitempty"     json:"api,omitempty"`
+	WS      string `yaml:"ws,omitempty"      json:"ws,omitempty"`
+}
+
+// DiscordDoc configures the Discord bridge.
+type DiscordDoc struct {
+	Token   string `yaml:"token,omitempty"   json:"token,omitempty"`
+	Channel string `yaml:"channel,omitempty" json:"channel,omitempty"`
+	API     string `yaml:"api,omitempty"     json:"api,omitempty"`
+	Gateway string `yaml:"gateway,omitempty" json:"gateway,omitempty"`
+}
+
+// CompactionDoc selects the compaction mode.
+type CompactionDoc struct {
+	// Mode is "jev" (default), "llm", or "off".
+	Mode string `yaml:"mode,omitempty" json:"mode,omitempty"`
+}
+
+// LearningDoc describes the auto-learning loop settings.
+type LearningDoc struct {
+	Enabled       *bool `yaml:"enabled,omitempty"        json:"enabled,omitempty"`
+	SkillsEnabled *bool `yaml:"skills_enabled,omitempty" json:"skillsEnabled,omitempty"`
+	MemoryEnabled *bool `yaml:"memory_enabled,omitempty" json:"memoryEnabled,omitempty"`
+	IntervalTurns int   `yaml:"interval_turns,omitempty" json:"intervalTurns,omitempty"`
 }
 
 // JevDoc describes the decision-model backend shared by the judge tool,
@@ -348,7 +441,7 @@ func (h *Handler) handleConfig(w http.ResponseWriter, r *http.Request) {
 		// a config-defined evidence check / Clock schedule. An
 		// explicit payload value (including an empty array, "clear
 		// them") wins.
-		if doc.Tools == nil || doc.Search == nil || doc.Checks == nil || doc.Schedules == nil || doc.Web == nil || doc.Web.DarkMode == nil || len(doc.Models) > 0 {
+		if doc.Tools == nil || doc.Search == nil || doc.Learning == nil || doc.Compaction == nil || doc.Usage == nil || doc.Agents == nil || doc.Memory == nil || doc.Matrix == nil || doc.Stoat == nil || doc.Discord == nil || doc.Checks == nil || doc.Schedules == nil || doc.Web == nil || doc.Web.DarkMode == nil || len(doc.Models) > 0 {
 			if cur, err := readConfigDoc(h.ConfigPath); err == nil {
 				if doc.Tools == nil {
 					doc.Tools = cur.Tools
@@ -359,6 +452,41 @@ func (h *Handler) handleConfig(w http.ResponseWriter, r *http.Request) {
 				// deletes a configured SearXNG URL.
 				if doc.Search == nil {
 					doc.Search = cur.Search
+				}
+				// Learning: a payload from a page predating the panel must keep
+				// the file's value, or one unrelated save turns the loop off.
+				if doc.Learning == nil {
+					doc.Learning = cur.Learning
+				}
+				if doc.Compaction == nil {
+					doc.Compaction = cur.Compaction
+				}
+				// Usage carries the API key. A payload from a page predating the
+				// panel must not silently drop the credential.
+				if doc.Usage == nil {
+					doc.Usage = cur.Usage
+				}
+				if doc.Memory == nil {
+					doc.Memory = cur.Memory
+				}
+				if doc.Matrix == nil {
+					doc.Matrix = cur.Matrix
+				}
+				if doc.Stoat == nil {
+					doc.Stoat = cur.Stoat
+				}
+				if doc.Discord == nil {
+					doc.Discord = cur.Discord
+				}
+				// Agents: the editor has role fields but the candidate pool is new,
+				// so a payload that omits it must keep the file's value — otherwise
+				// one unrelated save silently empties the selector's options.
+				if doc.Agents == nil {
+					doc.Agents = cur.Agents
+				} else if doc.Agents.Models == nil {
+					doc.Agents.Models = cur.Agents.Models
+				} else if doc.Agents.Models.Candidates == nil && cur.Agents != nil && cur.Agents.Models != nil {
+					doc.Agents.Models.Candidates = cur.Agents.Models.Candidates
 				}
 				if doc.Checks == nil {
 					doc.Checks = cur.Checks

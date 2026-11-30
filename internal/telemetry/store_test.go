@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"database/sql"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -8,8 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"database/sql"
 
 	_ "modernc.org/sqlite"
 )
@@ -28,10 +27,14 @@ func TestStoreRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 
 	st.Record(Event{Kind: EventToolCall, Tool: "bash", CallID: "c1", When: time.Now()})
-	st.Record(Event{Kind: EventToolOK, Tool: "bash", CallID: "c1", When: time.Now(),
-		DurationMS: 42, SessionID: "sess-1"})
-	st.Record(Event{Kind: EventToolErr, Tool: "read", CallID: "c2", When: time.Now(),
-		DurationMS: 7, Err: "boom", SessionID: "sess-1"})
+	st.Record(Event{
+		Kind: EventToolOK, Tool: "bash", CallID: "c1", When: time.Now(),
+		DurationMS: 42, SessionID: "sess-1",
+	})
+	st.Record(Event{
+		Kind: EventToolErr, Tool: "read", CallID: "c2", When: time.Now(),
+		DurationMS: 7, Err: "boom", SessionID: "sess-1",
+	})
 	st.Close()
 
 	aggs, err := ToolAggregates(db)

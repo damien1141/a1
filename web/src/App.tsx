@@ -129,6 +129,27 @@ export default function App() {
     }
     setNavOpen(false);
   }, []);
+  // Read the sub-agent selector's live state once, so a reloaded tab reflects the
+  // server rather than assuming the default. A failure leaves the default alone —
+  // the toggle still works, it just starts from the optimistic value.
+  useEffect(() => {
+    api.fetchAgentsSelector()
+      .then(r => setAgentsSelectorState(r.enabled))
+      .catch(() => {});
+  }, []);
+
+  // Balance refreshes on a slow timer: the provider caches its own aggregates, so
+  // polling faster than that buys nothing.
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.fetchBalance()
+      .then(r => { if (alive) setBalance(r.enabled ? (r.label || "") : ""); })
+      .catch(() => {});
+    load();
+    const id = setInterval(load, 300000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+
   // Timer cleanup on unmount.
   useEffect(() => () => {
     if (navCloseTimer.current !== null) clearTimeout(navCloseTimer.current);
@@ -145,6 +166,13 @@ export default function App() {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [navOpen]);
+  // Sub-agent model selector: on unless config disabled it. Refreshed on load so
+  // a reloaded tab shows the live state rather than a stale assumption.
+  const [agentsSelector, setAgentsSelectorState] = useState(true);
+  // Provider balance chip. "" hides it entirely — an unconfigured provider shows
+  // nothing rather than a zero it cannot vouch for.
+  const [balance, setBalance] = useState("");
+
   // Personas: full registry (palette + manager) and the active profile.
   // The active one rides on `state.persona` (initial GET + every state
   // SSE event), so a switch in another tab lands here instantly.
@@ -744,6 +772,24 @@ export default function App() {
     { id: 'compact', group: 'actions', verb: 'Compact context now', description: 'Force a context compaction', keywords: ['compact', 'summarize'], run: compact },
     { id: 'clear', group: 'actions', verb: 'New chat', description: 'Start a fresh session', keywords: ['clear', 'session', 'new'], run: () => selectSession('') },
     { id: 'cycle-mode', group: 'settings', verb: 'Cycle permission mode', description: 'ask → read-only → autopilot → strict → yolo', keywords: ['permission', 'mode', 'cycle'], run: cycleMode },
+    // Sub-agent model selection: one entry per state, ✓ on the active one. Off
+    // means every spawn uses the configured static role model — no decision-model
+    // call. Same control the TUI palette exposes.
+    ...([
+      { on: true, verb: 'Sub-agent models: jev picks per task', desc: 'The decision model chooses a model for each spawn from the role candidates' },
+      { on: false, verb: 'Sub-agent models: static role mapping', desc: 'Always use the configured explore/review/worker model — no extra call' },
+    ]).map(({ on, verb, desc }) => ({
+      id: `agents-selector-${on ? 'on' : 'off'}`,
+      group: 'settings',
+      verb: agentsSelector === on ? `${verb} — active` : verb,
+      description: desc,
+      keywords: ['agents', 'sub-agent', 'subagent', 'model', 'select', 'jev', 'role', 'spawn', on ? 'on' : 'off', on ? 'per-task' : 'static'],
+      run: () => {
+        api.setAgentsSelector(on)
+          .then(r => setAgentsSelectorState(r.enabled))
+          .catch(() => {});
+      },
+    })),
     { id: 'settings', group: 'settings', verb: 'Settings', description: 'Model · think · agents · memory · theme', keywords: ['config', 'model', 'think', 'agents', 'memory'], run: () => setOverlay({ kind: 'settings' }) },
     { id: 'skills', group: 'browse', verb: 'Browse skills', description: 'List installed SKILL.md files', keywords: ['skill'], run: () => setOverlay({ kind: 'skills' }) },
     { id: 'extensions', group: 'browse', verb: 'Browse extensions', description: 'List discovered a1 extensions', keywords: ['extension', 'plugin'], run: () => setOverlay({ kind: 'extensions' }) },
@@ -880,6 +926,7 @@ export default function App() {
                 onOpenPermissionInfo={() => setOverlay({ kind: 'permission' })}
                 onCompact={compact}
                 onOpenContext={() => setOverlay({ kind: 'context' })}
+                balance={balance}
               />
             </>
           )}

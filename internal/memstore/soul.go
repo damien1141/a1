@@ -110,6 +110,7 @@ func (s *Store) Decay(cutoff string) error {
 		`UPDATE %s SET cool_passes = cool_passes + 1
                  WHERE created_at < ?
                    AND id NOT IN (SELECT memory_id FROM %s WHERE at > ?)`,
-		s.table("memories"), s.table("rehearsals")), cutoff, cutoff)
+		s.table("memories"), s.table("rehearsals"),
+	), cutoff, cutoff)
 	return err
 }

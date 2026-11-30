@@ -27,8 +27,8 @@ type mcpServerDTO struct {
 	// "project" (<root>/.a1/mcp.json; project wins on name clashes).
 	Source string `json:"source"`
 	// Editable marks servers this API can change (user file only).
-	Editable bool              `json:"editable"`
-	Config   mcp.ServerConfig  `json:"config"`
+	Editable bool             `json:"editable"`
+	Config   mcp.ServerConfig `json:"config"`
 }
 
 // handleListMCP serves the merged registry.
@@ -107,7 +107,7 @@ func readMCPServerNames(w http.ResponseWriter) map[string]struct{} {
 
 // mcpPutRequest is the PUT /api/mcp body: upsert one server by name.
 type mcpPutRequest struct {
-	Name   string            `json:"name"`
+	Name   string           `json:"name"`
 	Server mcp.ServerConfig `json:"server"`
 }
 

@@ -29,15 +29,18 @@ func TestExtractGitAt(t *testing.T) {
 		{"branch list", `{"mode":"branch"}`, ActionRead, nil, ""},
 		{
 			"branch create", `{"mode":"branch","name":"feat"}`, ActionWrite,
-			[]string{root}, "",
+			[]string{root},
+			"",
 		},
 		{
 			"add files", `{"mode":"add","files":["a.go","sub/b.go"]}`, ActionWrite,
-			[]string{filepath.Join(root, "a.go"), filepath.Join(root, "sub", "b.go")}, "",
+			[]string{filepath.Join(root, "a.go"), filepath.Join(root, "sub", "b.go")},
+			"",
 		},
 		{
 			"restore files staged", `{"mode":"restore","files":["a.go"],"staged":true}`, ActionWrite,
-			[]string{filepath.Join(root, "a.go")}, "",
+			[]string{filepath.Join(root, "a.go")},
+			"",
 		},
 		{"add without files falls back to bash", `{"mode":"add"}`, ActionBash, nil, "git add"},
 		{"restore without files falls back to bash", `{"mode":"restore","files":[]}`, ActionBash, nil, "git restore"},

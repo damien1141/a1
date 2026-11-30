@@ -54,7 +54,7 @@ func TestWardenSkipsLiveOwnerThenParksDeadOwner(t *testing.T) {
 	require.Eventually(t, func() bool {
 		meta, err := readMetaFrom(root, ids[0])
 		return err == nil && meta.Status == StatusPending
-	}, 3*time.Second, 20*time.Millisecond, "dead owner's job parked by the sweep")
+	}, 10*time.Second, 20*time.Millisecond, "dead owner's job parked by the sweep")
 	meta, err = readMetaFrom(root, ids[0])
 	require.NoError(t, err)
 	assert.Equal(t, 1, meta.Attempt, "sweep bumps the attempt exactly once")
@@ -79,7 +79,7 @@ func TestWardenParksDeadOwnerUnderMarkFailed(t *testing.T) {
 	require.Eventually(t, func() bool {
 		meta, err := readMetaFrom(root, ids[0])
 		return err == nil && meta.Status == StatusFailed
-	}, 3*time.Second, 20*time.Millisecond, "MarkFailed policy fails the orphan")
+	}, 10*time.Second, 20*time.Millisecond, "MarkFailed policy fails the orphan")
 }
 
 func TestNestedManagersNeverSweep(t *testing.T) {

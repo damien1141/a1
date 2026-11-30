@@ -1,12 +1,12 @@
 package webserver
 
 import (
-        "context"
-        "net/http"
-        "strings"
-        "time"
+	"context"
+	"net/http"
+	"strings"
+	"time"
 
-        "github.com/damien1141/a1/internal/project"
+	"github.com/damien1141/a1/internal/project"
 )
 
 // mailaccountsapi.go is the dashboard's mail CONFIGURATOR (chunk 8) — the
@@ -70,15 +70,15 @@ const mailTestTimeout = 10 * time.Second
 // tells the edit form whether a blank field means "keep" (has one) or
 // "empty" (does not).
 type mailAccountEntryJSON struct {
-        Name        string `json:"name"`
-        Type        string `json:"type"`
-        Root        string `json:"root,omitempty"`
-        Host        string `json:"host,omitempty"`
-        Port        int    `json:"port,omitempty"`
-        Username    string `json:"username,omitempty"`
-        Mailbox     string `json:"mailbox,omitempty"`
-        TLS         *bool  `json:"tls,omitempty"`
-        HasPassword bool   `json:"hasPassword"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Root        string `json:"root,omitempty"`
+	Host        string `json:"host,omitempty"`
+	Port        int    `json:"port,omitempty"`
+	Username    string `json:"username,omitempty"`
+	Mailbox     string `json:"mailbox,omitempty"`
+	TLS         *bool  `json:"tls,omitempty"`
+	HasPassword bool   `json:"hasPassword"`
 }
 
 // mailAccountsResponse is the configurator's whole read model: the legacy
@@ -87,29 +87,29 @@ type mailAccountEntryJSON struct {
 // pills the rail serves, so the editor can show what a name resolves to
 // without re-deriving the de-duplication rules client-side).
 type mailAccountsResponse struct {
-        LegacyDir string                `json:"legacyDir,omitempty"`
-        Entries   []mailAccountEntryJSON `json:"entries"`
-        Resolved  []mailAccountJSON     `json:"resolved"`
+	LegacyDir string                 `json:"legacyDir,omitempty"`
+	Entries   []mailAccountEntryJSON `json:"entries"`
+	Resolved  []mailAccountJSON      `json:"resolved"`
 }
 
 // mailAccountSpecJSON is one entry in the PUT body, and the whole body of
 // the test endpoint. Password is write-only: it rides TO the server and
 // never back.
 type mailAccountSpecJSON struct {
-        Name         string `json:"name"`
-        Type         string `json:"type"`
-        Root         string `json:"root"`
-        Host         string `json:"host"`
-        Port         int    `json:"port"`
-        Username     string `json:"username"`
-        Password     string `json:"password"`
-        KeepPassword bool   `json:"keepPassword"`
-        Mailbox      string `json:"mailbox"`
-        TLS          *bool  `json:"tls"`
+	Name         string `json:"name"`
+	Type         string `json:"type"`
+	Root         string `json:"root"`
+	Host         string `json:"host"`
+	Port         int    `json:"port"`
+	Username     string `json:"username"`
+	Password     string `json:"password"`
+	KeepPassword bool   `json:"keepPassword"`
+	Mailbox      string `json:"mailbox"`
+	TLS          *bool  `json:"tls"`
 }
 
 type mailAccountsPutJSON struct {
-        Accounts []mailAccountSpecJSON `json:"accounts"`
+	Accounts []mailAccountSpecJSON `json:"accounts"`
 }
 
 // mailTestResponse is the test dial's honest report: ok with the box
@@ -117,42 +117,42 @@ type mailAccountsPutJSON struct {
 // A failed dial is a 200 — the endpoint did its job; the server being
 // down is the answer, not an error in getting it.
 type mailTestResponse struct {
-        OK     bool     `json:"ok"`
-        Boxes  int      `json:"boxes,omitempty"`
-        Sample []string `json:"sample,omitempty"`
-        Error  string   `json:"error,omitempty"`
+	OK     bool     `json:"ok"`
+	Boxes  int      `json:"boxes,omitempty"`
+	Sample []string `json:"sample,omitempty"`
+	Error  string   `json:"error,omitempty"`
 }
 
 // buildMailAccountsResponse projects a personal config into the
 // configurator's read model. Entry type is normalized for display (""
 // means maildir in the file); everything else rides as saved.
 func buildMailAccountsResponse(p project.PersonalConfig) mailAccountsResponse {
-        resp := mailAccountsResponse{
-                LegacyDir: p.MailDir,
-                Entries:   make([]mailAccountEntryJSON, 0, len(p.MailAccounts)),
-                Resolved:  make([]mailAccountJSON, 0, len(p.MailAccounts)),
-        }
-        for _, a := range p.MailAccounts {
-                t := strings.ToLower(strings.TrimSpace(a.Type))
-                if t == "" {
-                        t = "maildir"
-                }
-                resp.Entries = append(resp.Entries, mailAccountEntryJSON{
-                        Name:        a.Name,
-                        Type:        t,
-                        Root:        a.Root,
-                        Host:        a.Host,
-                        Port:        a.Port,
-                        Username:    a.Username,
-                        Mailbox:     a.Mailbox,
-                        TLS:         a.TLS,
-                        HasPassword: a.Password != "",
-                })
-        }
-        for _, a := range p.ResolvedMailAccounts() {
-                resp.Resolved = append(resp.Resolved, mailAccountJSON{Name: a.Name, Type: a.Type})
-        }
-        return resp
+	resp := mailAccountsResponse{
+		LegacyDir: p.MailDir,
+		Entries:   make([]mailAccountEntryJSON, 0, len(p.MailAccounts)),
+		Resolved:  make([]mailAccountJSON, 0, len(p.MailAccounts)),
+	}
+	for _, a := range p.MailAccounts {
+		t := strings.ToLower(strings.TrimSpace(a.Type))
+		if t == "" {
+			t = "maildir"
+		}
+		resp.Entries = append(resp.Entries, mailAccountEntryJSON{
+			Name:        a.Name,
+			Type:        t,
+			Root:        a.Root,
+			Host:        a.Host,
+			Port:        a.Port,
+			Username:    a.Username,
+			Mailbox:     a.Mailbox,
+			TLS:         a.TLS,
+			HasPassword: a.Password != "",
+		})
+	}
+	for _, a := range p.ResolvedMailAccounts() {
+		resp.Resolved = append(resp.Resolved, mailAccountJSON{Name: a.Name, Type: a.Type})
+	}
+	return resp
 }
 
 // normalizeMailAccountSpec validates and normalizes one spec into the
@@ -161,39 +161,39 @@ func buildMailAccountsResponse(p project.PersonalConfig) mailAccountsResponse {
 // done here — the caller merges keepPassword against the saved list,
 // because only it knows what is currently on disk.
 func normalizeMailAccountSpec(spec mailAccountSpecJSON) (project.MailAccount, int, string) {
-        acct := project.MailAccount{
-                Name:     strings.TrimSpace(spec.Name),
-                Root:     strings.TrimSpace(spec.Root),
-                Host:     strings.TrimSpace(spec.Host),
-                Port:     spec.Port,
-                Username: strings.TrimSpace(spec.Username),
-                Password: spec.Password, // never trimmed: an app password is literal
-                TLS:      spec.TLS,
-                Mailbox:  strings.TrimSpace(spec.Mailbox),
-        }
-        acct.Type = strings.ToLower(strings.TrimSpace(spec.Type))
-        if acct.Type == "" {
-                acct.Type = "maildir"
-        }
-        if acct.Root != "" {
-                acct.Root = project.ExpandHome(acct.Root)
-        }
-        switch acct.Type {
-        case "maildir":
-                if acct.Root == "" {
-                        return project.MailAccount{}, http.StatusBadRequest, "mail account of type maildir needs a root"
-                }
-        case "imap":
-                if acct.Host == "" {
-                        return project.MailAccount{}, http.StatusBadRequest, "mail account of type imap needs a host"
-                }
-        default:
-                return project.MailAccount{}, http.StatusBadRequest, "mail account type must be maildir or imap"
-        }
-        if acct.Port < 0 || acct.Port > 65535 {
-                return project.MailAccount{}, http.StatusBadRequest, "mail account port must be 1-65535 (or 0 for the default)"
-        }
-        return acct, 0, ""
+	acct := project.MailAccount{
+		Name:     strings.TrimSpace(spec.Name),
+		Root:     strings.TrimSpace(spec.Root),
+		Host:     strings.TrimSpace(spec.Host),
+		Port:     spec.Port,
+		Username: strings.TrimSpace(spec.Username),
+		Password: spec.Password, // never trimmed: an app password is literal
+		TLS:      spec.TLS,
+		Mailbox:  strings.TrimSpace(spec.Mailbox),
+	}
+	acct.Type = strings.ToLower(strings.TrimSpace(spec.Type))
+	if acct.Type == "" {
+		acct.Type = "maildir"
+	}
+	if acct.Root != "" {
+		acct.Root = project.ExpandHome(acct.Root)
+	}
+	switch acct.Type {
+	case "maildir":
+		if acct.Root == "" {
+			return project.MailAccount{}, http.StatusBadRequest, "mail account of type maildir needs a root"
+		}
+	case "imap":
+		if acct.Host == "" {
+			return project.MailAccount{}, http.StatusBadRequest, "mail account of type imap needs a host"
+		}
+	default:
+		return project.MailAccount{}, http.StatusBadRequest, "mail account type must be maildir or imap"
+	}
+	if acct.Port < 0 || acct.Port > 65535 {
+		return project.MailAccount{}, http.StatusBadRequest, "mail account port must be 1-65535 (or 0 for the default)"
+	}
+	return acct, 0, ""
 }
 
 // mergeMailPassword applies the keep rule: an entry that kept its
@@ -207,29 +207,29 @@ func normalizeMailAccountSpec(spec mailAccountSpecJSON) (project.MailAccount, in
 // credential does not carry — the account degrades honestly at read
 // time and the test button says so before the save ever lands.
 func mergeMailPassword(spec mailAccountSpecJSON, acct project.MailAccount, old []project.MailAccount) project.MailAccount {
-        if !spec.KeepPassword {
-                return acct
-        }
-        name := strings.TrimSpace(spec.Name)
-        var candidates []string
-        if name != "" {
-                for _, o := range old {
-                        if strings.TrimSpace(o.Name) == name {
-                                candidates = append(candidates, o.Password)
-                        }
-                }
-        } else {
-                fp := mailAccountFingerprint(acct)
-                for _, o := range old {
-                        if strings.TrimSpace(o.Name) == "" && mailAccountFingerprint(o) == fp {
-                                candidates = append(candidates, o.Password)
-                        }
-                }
-        }
-        if len(candidates) == 1 {
-                acct.Password = candidates[0]
-        }
-        return acct
+	if !spec.KeepPassword {
+		return acct
+	}
+	name := strings.TrimSpace(spec.Name)
+	var candidates []string
+	if name != "" {
+		for _, o := range old {
+			if strings.TrimSpace(o.Name) == name {
+				candidates = append(candidates, o.Password)
+			}
+		}
+	} else {
+		fp := mailAccountFingerprint(acct)
+		for _, o := range old {
+			if strings.TrimSpace(o.Name) == "" && mailAccountFingerprint(o) == fp {
+				candidates = append(candidates, o.Password)
+			}
+		}
+	}
+	if len(candidates) == 1 {
+		acct.Password = candidates[0]
+	}
+	return acct
 }
 
 // mailAccountFingerprint is an unnamed account's identity: its kind and
@@ -237,21 +237,21 @@ func mergeMailPassword(spec mailAccountSpecJSON, acct project.MailAccount, old [
 // accounts with the same fingerprint and no names are indistinguishable
 // to the keep rule — by design, that ambiguity refuses to carry.
 func mailAccountFingerprint(a project.MailAccount) string {
-        t := strings.ToLower(strings.TrimSpace(a.Type))
-        if t == "" {
-                t = "maildir"
-        }
-        if t == "imap" {
-                return "imap|" + strings.TrimSpace(a.Host)
-        }
-        return "maildir|" + strings.TrimSpace(a.Root)
+	t := strings.ToLower(strings.TrimSpace(a.Type))
+	if t == "" {
+		t = "maildir"
+	}
+	if t == "imap" {
+		return "imap|" + strings.TrimSpace(a.Host)
+	}
+	return "maildir|" + strings.TrimSpace(a.Root)
 }
 
 // handleMailAccountsList serves the saved list. personalGate at
 // registration: account names and hosts are gated content (the ungated
 // status endpoint carries a count, never a label).
 func (s *Server) handleMailAccountsList(w http.ResponseWriter, _ *http.Request) {
-        writeJSON(w, http.StatusOK, buildMailAccountsResponse(s.personalConfig()))
+	writeJSON(w, http.StatusOK, buildMailAccountsResponse(s.personalConfig()))
 }
 
 // handleMailAccountsSave replaces the whole saved list. Composition is
@@ -263,38 +263,38 @@ func (s *Server) handleMailAccountsList(w http.ResponseWriter, _ *http.Request) 
 // restart; the response is the fresh read model so the editor updates in
 // one round-trip.
 func (s *Server) handleMailAccountsSave(w http.ResponseWriter, r *http.Request) {
-        if !s.requireProject(w) {
-                return
-        }
-        var req mailAccountsPutJSON
-        if err := decodeBody(r, &req); err != nil {
-                writeStatus(w, http.StatusBadRequest, err.Error())
-                return
-        }
-        if len(req.Accounts) > mailAccountMax {
-                writeStatus(w, http.StatusBadRequest, "too many mail accounts (max 32)")
-                return
-        }
-        old := s.personalConfig().MailAccounts
-        accts := make([]project.MailAccount, 0, len(req.Accounts))
-        for _, spec := range req.Accounts {
-                if spec.Password != "" && spec.KeepPassword {
-                        writeStatus(w, http.StatusBadRequest, "mail account cannot both set and keep its password")
-                        return
-                }
-                acct, status, msg := normalizeMailAccountSpec(spec)
-                if status != 0 {
-                        writeStatus(w, status, msg)
-                        return
-                }
-                accts = append(accts, mergeMailPassword(spec, acct, old))
-        }
-        if err := project.SetMailAccounts(s.proj.Global(), accts); err != nil {
-                writeStatus(w, http.StatusInternalServerError, "save mail accounts: "+err.Error())
-                return
-        }
-        s.onConfigSaved()
-        writeJSON(w, http.StatusOK, buildMailAccountsResponse(s.personalConfig()))
+	if !s.requireProject(w) {
+		return
+	}
+	var req mailAccountsPutJSON
+	if err := decodeBody(r, &req); err != nil {
+		writeStatus(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if len(req.Accounts) > mailAccountMax {
+		writeStatus(w, http.StatusBadRequest, "too many mail accounts (max 32)")
+		return
+	}
+	old := s.personalConfig().MailAccounts
+	accts := make([]project.MailAccount, 0, len(req.Accounts))
+	for _, spec := range req.Accounts {
+		if spec.Password != "" && spec.KeepPassword {
+			writeStatus(w, http.StatusBadRequest, "mail account cannot both set and keep its password")
+			return
+		}
+		acct, status, msg := normalizeMailAccountSpec(spec)
+		if status != 0 {
+			writeStatus(w, status, msg)
+			return
+		}
+		accts = append(accts, mergeMailPassword(spec, acct, old))
+	}
+	if err := project.SetMailAccounts(s.proj.Global(), accts); err != nil {
+		writeStatus(w, http.StatusInternalServerError, "save mail accounts: "+err.Error())
+		return
+	}
+	s.onConfigSaved()
+	writeJSON(w, http.StatusOK, buildMailAccountsResponse(s.personalConfig()))
 }
 
 // handleMailAccountTest dials ONE spec and reports. It resolves
@@ -303,46 +303,46 @@ func (s *Server) handleMailAccountsSave(w http.ResponseWriter, r *http.Request) 
 // dead or rejecting server is a 200 with ok:false — the answer the
 // button exists to fetch; only shape mistakes are 400s.
 func (s *Server) handleMailAccountTest(w http.ResponseWriter, r *http.Request) {
-        var spec mailAccountSpecJSON
-        if err := decodeBody(r, &spec); err != nil {
-                writeStatus(w, http.StatusBadRequest, err.Error())
-                return
-        }
-        if spec.Password != "" && spec.KeepPassword {
-                writeStatus(w, http.StatusBadRequest, "mail account cannot both set and keep its password")
-                return
-        }
-        acct, status, msg := normalizeMailAccountSpec(spec)
-        if status != 0 {
-                writeStatus(w, status, msg)
-                return
-        }
-        acct = mergeMailPassword(spec, acct, s.personalConfig().MailAccounts)
-        if acct.Name == "" {
-                // The dial's error messages quote the account's name; a
-                // spec being tested before it is named still deserves a
-                // label that means something.
-                if acct.Host != "" {
-                        acct.Name = acct.Host
-                } else if acct.Root != "" {
-                        acct.Name = acct.Root
-                } else {
-                        acct.Name = "account"
-                }
-        }
-        ctx, cancel := context.WithTimeout(r.Context(), mailTestTimeout)
-        defer cancel()
-        boxes, err := readMailboxes(ctx, acct)
-        if err != nil {
-                writeJSON(w, http.StatusOK, mailTestResponse{OK: false, Error: err.Error()})
-                return
-        }
-        resp := mailTestResponse{OK: true, Boxes: len(boxes)}
-        for i, b := range boxes {
-                if i >= 5 {
-                        break
-                }
-                resp.Sample = append(resp.Sample, b.Name)
-        }
-        writeJSON(w, http.StatusOK, resp)
+	var spec mailAccountSpecJSON
+	if err := decodeBody(r, &spec); err != nil {
+		writeStatus(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if spec.Password != "" && spec.KeepPassword {
+		writeStatus(w, http.StatusBadRequest, "mail account cannot both set and keep its password")
+		return
+	}
+	acct, status, msg := normalizeMailAccountSpec(spec)
+	if status != 0 {
+		writeStatus(w, status, msg)
+		return
+	}
+	acct = mergeMailPassword(spec, acct, s.personalConfig().MailAccounts)
+	if acct.Name == "" {
+		// The dial's error messages quote the account's name; a
+		// spec being tested before it is named still deserves a
+		// label that means something.
+		if acct.Host != "" {
+			acct.Name = acct.Host
+		} else if acct.Root != "" {
+			acct.Name = acct.Root
+		} else {
+			acct.Name = "account"
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), mailTestTimeout)
+	defer cancel()
+	boxes, err := readMailboxes(ctx, acct)
+	if err != nil {
+		writeJSON(w, http.StatusOK, mailTestResponse{OK: false, Error: err.Error()})
+		return
+	}
+	resp := mailTestResponse{OK: true, Boxes: len(boxes)}
+	for i, b := range boxes {
+		if i >= 5 {
+			break
+		}
+		resp.Sample = append(resp.Sample, b.Name)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }

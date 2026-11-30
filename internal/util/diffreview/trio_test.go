@@ -171,7 +171,7 @@ func naiveHunkNumbers(header string) (oldStart, oldCount, newStart, newCount int
 	}
 	oldStart, oldCount = parse(oldPart)
 	newStart, newCount = parse(newPart)
-	return
+	return oldStart, oldCount, newStart, newCount
 }
 
 // hunkBody emits exactly the lines the header promises: one shared context

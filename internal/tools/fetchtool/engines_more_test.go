@@ -259,8 +259,10 @@ func urlsOf(resp *SearchResponse) []string {
 
 func TestMergedEngineInterleave(t *testing.T) {
 	primary := &mergeStub{name: "p", results: []searchResult{
-		{rank: 1, url: "https://p1"}, {rank: 2, url: "https://p2"},
-		{rank: 3, url: "https://p3"}, {rank: 4, url: "https://p4"},
+		{rank: 1, url: "https://p1"},
+		{rank: 2, url: "https://p2"},
+		{rank: 3, url: "https://p3"},
+		{rank: 4, url: "https://p4"},
 		{rank: 5, url: "https://p5"},
 	}}
 	hn := &mergeStub{name: "h", results: []searchResult{

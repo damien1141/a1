@@ -38,7 +38,7 @@ func fakeBW(t *testing.T, scripts ...bwScript) *bwRecorder {
 	t.Helper()
 	rec := &bwRecorder{scripts: scripts}
 	origRun, origResolve := bw.RunCommand, bw.Resolve
-	bw.RunCommand = func(_ context.Context, _ string, args []string, _ []string) ([]byte, error) {
+	bw.RunCommand = func(_ context.Context, _ string, args, _ []string) ([]byte, error) {
 		rec.args = append(rec.args, args)
 		js := ""
 		for i, a := range args {

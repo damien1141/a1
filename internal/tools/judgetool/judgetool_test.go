@@ -12,10 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/damien1141/a1/internal/llm/jev"
-	"github.com/damien1141/a1/internal/tools/tooldef"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/damien1141/a1/internal/llm/jev"
+	"github.com/damien1141/a1/internal/tools/tooldef"
 )
 
 // fakeAsker scripts the decision model for tests: it records every

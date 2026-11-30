@@ -16,7 +16,7 @@ func fakeBWDaemon(t *testing.T, out string, runErr error) *[]string {
 	t.Helper()
 	var calls []string
 	origRun, origResolve := bw.RunCommand, bw.Resolve
-	bw.RunCommand = func(_ context.Context, _ string, args []string, _ []string) ([]byte, error) {
+	bw.RunCommand = func(_ context.Context, _ string, args, _ []string) ([]byte, error) {
 		js := ""
 		for i, a := range args {
 			if a == "-c" && i+1 < len(args) {
@@ -110,7 +110,7 @@ func fakeBWArgDaemon(t *testing.T) *[][]string {
 	t.Helper()
 	var calls [][]string
 	origRun, origResolve := bw.RunCommand, bw.Resolve
-	bw.RunCommand = func(_ context.Context, _ string, args []string, _ []string) ([]byte, error) {
+	bw.RunCommand = func(_ context.Context, _ string, args, _ []string) ([]byte, error) {
 		cp := append([]string(nil), args...)
 		calls = append(calls, cp)
 		return []byte(`{"ok":true,"result":[]}`), nil

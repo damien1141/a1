@@ -275,17 +275,27 @@ func TestLedgerRatchet_Differential(t *testing.T) {
 		{"first build", "go build ./...", "", false, Record{Check: "go-build", Status: Pass}},
 		{"build again", "go build ./...", "", false, Record{Check: "go-build", Status: Pass}},
 		{"vet passes", "go vet ./...", "", false, Record{Check: "go-vet", Status: Pass}},
-		{"tests pass", "go test ./pkg/", "ok  \tgithub.com/x/pkg\t0.1s", false,
-			Record{Check: "go-test:github.com/x/pkg", Status: Pass}},
-		{"tests regress", "go test ./pkg/", "FAIL\tgithub.com/x/pkg\t0.1s\nFAIL", true,
-			Record{Check: "go-test:github.com/x/pkg", Status: Fail}},
-		{"still failing", "go test ./pkg/", "FAIL\tgithub.com/x/pkg\t0.1s\nFAIL", true,
-			Record{Check: "go-test:github.com/x/pkg", Status: Fail}},
-		{"vet regresses", "go vet ./...", "v.go:1:2: boom\n(exit error: exit status 1)", true,
-			Record{Check: "go-vet", Status: Fail}},
+		{
+			"tests pass", "go test ./pkg/", "ok  \tgithub.com/x/pkg\t0.1s", false,
+			Record{Check: "go-test:github.com/x/pkg", Status: Pass},
+		},
+		{
+			"tests regress", "go test ./pkg/", "FAIL\tgithub.com/x/pkg\t0.1s\nFAIL", true,
+			Record{Check: "go-test:github.com/x/pkg", Status: Fail},
+		},
+		{
+			"still failing", "go test ./pkg/", "FAIL\tgithub.com/x/pkg\t0.1s\nFAIL", true,
+			Record{Check: "go-test:github.com/x/pkg", Status: Fail},
+		},
+		{
+			"vet regresses", "go vet ./...", "v.go:1:2: boom\n(exit error: exit status 1)", true,
+			Record{Check: "go-vet", Status: Fail},
+		},
 		{"build still green", "go build ./...", "", false, Record{Check: "go-build", Status: Pass}},
-		{"tests recover", "go test ./pkg/", "ok  \tgithub.com/x/pkg\t0.1s", false,
-			Record{Check: "go-test:github.com/x/pkg", Status: Pass}},
+		{
+			"tests recover", "go test ./pkg/", "ok  \tgithub.com/x/pkg\t0.1s", false,
+			Record{Check: "go-test:github.com/x/pkg", Status: Pass},
+		},
 		{"vet recovers", "go vet ./...", "", false, Record{Check: "go-vet", Status: Pass}},
 	}
 

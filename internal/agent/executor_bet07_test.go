@@ -115,11 +115,15 @@ func TestExecutorRecordsSkillPick(t *testing.T) {
 
 	skillDir := filepath.Join(root, "skills", "go-test")
 	_, _, _ = ex.Run(t.Context(), []llm.ToolCall{
-		{ID: "r1", Type: "function", Function: llm.Function{Name: "read",
-			Arguments: `{"path":` + jsonEscape(filepath.Join(skillDir, "SKILL.md")) + `}`}},
+		{ID: "r1", Type: "function", Function: llm.Function{
+			Name:      "read",
+			Arguments: `{"path":` + jsonEscape(filepath.Join(skillDir, "SKILL.md")) + `}`,
+		}},
 		// An ordinary read must not record a pick.
-		{ID: "r2", Type: "function", Function: llm.Function{Name: "read",
-			Arguments: `{"path":` + jsonEscape(filepath.Join(root, "main.go")) + `}`}},
+		{ID: "r2", Type: "function", Function: llm.Function{
+			Name:      "read",
+			Arguments: `{"path":` + jsonEscape(filepath.Join(root, "main.go")) + `}`,
+		}},
 	}, func(session.ToolData) bool { return true })
 
 	rows, err := skillstats.Stats(v.DB())

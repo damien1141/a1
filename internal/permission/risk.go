@@ -1,11 +1,11 @@
 package permission
 
 import (
-        "context"
-        "fmt"
-        "strings"
+	"context"
+	"fmt"
+	"strings"
 
-        "github.com/damien1141/a1/internal/debuglog"
+	"github.com/damien1141/a1/internal/debuglog"
 )
 
 // Bash risk classification: the second net for the commands the regex
@@ -48,58 +48,58 @@ const riskConfidenceFloor = 0.70
 // raw signals plus the confidence of the blocking judgment. The gate,
 // not the classifier, applies the confidence floor and the mode mapping.
 type BashRiskVerdict struct {
-        // Destructive reports whether the command plausibly destroys,
-        // overwrites, or mutates state (files, history, data, configuration).
-        Destructive bool
-        // Irreversible reports whether the effect is not cheaply undoable
-        // (no reflog, no trash, no re-create).
-        Irreversible bool
-        // Confidence is the classifier's confidence in the verdict pair.
-        Confidence float64
-        // Reason is a short human-readable basis, shown in the Ask prompt.
-        Reason string
+	// Destructive reports whether the command plausibly destroys,
+	// overwrites, or mutates state (files, history, data, configuration).
+	Destructive bool
+	// Irreversible reports whether the effect is not cheaply undoable
+	// (no reflog, no trash, no re-create).
+	Irreversible bool
+	// Confidence is the classifier's confidence in the verdict pair.
+	Confidence float64
+	// Reason is a short human-readable basis, shown in the Ask prompt.
+	Reason string
 }
 
 // BashRiskClassifier judges one bash command before execution.
 // Implementations ask a decision model; an error means "no opinion" —
 // callers fall through to the policy default.
 type BashRiskClassifier interface {
-        AskRisk(ctx context.Context, command string) (BashRiskVerdict, error)
+	AskRisk(ctx context.Context, command string) (BashRiskVerdict, error)
 }
 
 // checkBashRisk runs the ambiguity-zone classifier and maps a blocking
 // verdict to the mode-appropriate decision. ok=false means "no opinion":
 // the caller proceeds exactly as it would have without a classifier.
 func (g *StaticGate) checkBashRisk(ctx context.Context, cmd string) (dec Decision, reason string, ok bool) {
-        if g.riskClassifier == nil || g.Policy.Mode == ModeYolo {
-                return Allow, "", false
-        }
-        verdict, err := g.riskClassifier.AskRisk(ctx, cmd)
-        if err != nil {
-                // The miss is logged, not silent: an operator who enabled the
-                // guard and sees an ambiguous command pass deserves the trail —
-                // same discipline as the fetch router and evidence advisor.
-                debuglog.Logf("permission: risk classifier miss on %q: %v", truncate(cmd, 120), err)
-                return Allow, "", false
-        }
-        if !verdict.Destructive || !verdict.Irreversible || verdict.Confidence < riskConfidenceFloor {
-                return Allow, "", false
-        }
-        reason = fmt.Sprintf("risk model: destructive and hard to reverse (confidence %.2f)", verdict.Confidence)
-        if r := strings.TrimSpace(verdict.Reason); r != "" {
-                reason += ": " + r
-        }
-        mode := g.Policy.Mode
-        if mode == "" {
-                mode = ModeInteractive
-        }
-        if mode == ModeInteractive {
-                // The human is available: annotate the prompt instead of deciding
-                // for them. Same interruption as today's unannotated Ask, with the
-                // verdict doing the triage.
-                return Ask, reason + " — requires approval", true
-        }
-        // Autonomous or folded modes: Ask would fold to Deny anyway; the
-        // direct Deny keeps the real reason in the audit trail.
-        return Deny, reason, true
+	if g.riskClassifier == nil || g.Policy.Mode == ModeYolo {
+		return Allow, "", false
+	}
+	verdict, err := g.riskClassifier.AskRisk(ctx, cmd)
+	if err != nil {
+		// The miss is logged, not silent: an operator who enabled the
+		// guard and sees an ambiguous command pass deserves the trail —
+		// same discipline as the fetch router and evidence advisor.
+		debuglog.Logf("permission: risk classifier miss on %q: %v", truncate(cmd, 120), err)
+		return Allow, "", false
+	}
+	if !verdict.Destructive || !verdict.Irreversible || verdict.Confidence < riskConfidenceFloor {
+		return Allow, "", false
+	}
+	reason = fmt.Sprintf("risk model: destructive and hard to reverse (confidence %.2f)", verdict.Confidence)
+	if r := strings.TrimSpace(verdict.Reason); r != "" {
+		reason += ": " + r
+	}
+	mode := g.Policy.Mode
+	if mode == "" {
+		mode = ModeInteractive
+	}
+	if mode == ModeInteractive {
+		// The human is available: annotate the prompt instead of deciding
+		// for them. Same interruption as today's unannotated Ask, with the
+		// verdict doing the triage.
+		return Ask, reason + " — requires approval", true
+	}
+	// Autonomous or folded modes: Ask would fold to Deny anyway; the
+	// direct Deny keeps the real reason in the audit trail.
+	return Deny, reason, true
 }

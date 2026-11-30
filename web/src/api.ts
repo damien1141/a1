@@ -450,6 +450,33 @@ export async function fetchMode(): Promise<ModeResponse> {
   return res.json();
 }
 
+// Provider balance for the footer rail. `enabled` is false when usage is
+// unconfigured, in which case the surface renders nothing at all.
+export async function fetchBalance(): Promise<{ enabled: boolean; label?: string; balance?: number; healthy?: boolean }> {
+  const res = await fetch('/api/usage/balance');
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+// Sub-agent model selector: a surface preference like the permission mode.
+// Turning it off means every spawn uses the configured static role model — no
+// decision-model call, no latency, no per-task tailoring.
+export async function fetchAgentsSelector(): Promise<{ enabled: boolean }> {
+  const res = await fetch('/api/agents-selector');
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function setAgentsSelector(enabled: boolean): Promise<{ enabled: boolean }> {
+  const res = await fetch('/api/agents-selector', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
 export async function setMode(mode: string): Promise<ModeResponse> {
   const res = await fetch('/api/mode', {
     method: 'POST',

@@ -278,7 +278,7 @@ func (c *Client) raw(ctx context.Context, method, path string, body any, headers
 
 // do is the JSON round trip for the calls that carry no rate-limit
 // discipline of their own (the channel fetch happens once at boot).
-func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
+func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
 	resp, err := c.raw(ctx, method, path, body, nil)
 	if err != nil {
 		return err

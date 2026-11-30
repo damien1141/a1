@@ -198,7 +198,8 @@ func TestRunJournal_RecordRoundTrip_Differential(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(root, ".journal"))
 	require.NoError(t, err)
 	lineRe := regexp.MustCompile(
-		`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\|test\|main\.go\|7\|ok\n$`)
+		`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\|test\|main\.go\|7\|ok\n$`,
+	)
 	assert.Regexp(t, lineRe, string(data), "on-disk line must match the documented pipe format")
 	assert.Regexp(t, `^recorded test @ \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$`, rec.Detail)
 

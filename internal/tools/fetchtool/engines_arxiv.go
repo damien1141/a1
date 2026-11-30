@@ -47,19 +47,19 @@ func (arxivEngine) Matches(query string) bool {
 // arxivFeed is the Atom XML root element returned by
 // http://export.arxiv.org/api/query?search_query=...
 type arxivFeed struct {
-	XMLName xml.Name    `xml:"feed"`
+	XMLName xml.Name     `xml:"feed"`
 	Entries []arxivEntry `xml:"entry"`
 }
 
 // arxivEntry is one paper in the arXiv response.
 type arxivEntry struct {
-	Title     string       `xml:"title"`
-	Summary   string       `xml:"summary"`
-	Updated   string       `xml:"updated"`   // "2024-01-15T00:00:00Z"
-	Published string       `xml:"published"` // "2024-01-10T00:00:00Z"
-	ID        string       `xml:"id"`        // arXiv URL: "http://arxiv.org/abs/2401.12345v1"
+	Title     string        `xml:"title"`
+	Summary   string        `xml:"summary"`
+	Updated   string        `xml:"updated"`   // "2024-01-15T00:00:00Z"
+	Published string        `xml:"published"` // "2024-01-10T00:00:00Z"
+	ID        string        `xml:"id"`        // arXiv URL: "http://arxiv.org/abs/2401.12345v1"
 	Authors   []arxivAuthor `xml:"author"`
-	Links     []arxivLink  `xml:"link"`
+	Links     []arxivLink   `xml:"link"`
 }
 
 type arxivAuthor struct {
@@ -67,8 +67,8 @@ type arxivAuthor struct {
 }
 
 type arxivLink struct {
-	HRef string `xml:"href,attr"`
-	Type string `xml:"type,attr"`   // "text/html" or "application/pdf"
+	HRef  string `xml:"href,attr"`
+	Type  string `xml:"type,attr"`  // "text/html" or "application/pdf"
 	Title string `xml:"title,attr"` // "pdf" for the PDF link
 }
 

@@ -25,7 +25,7 @@ func TestRenderPDFWritesArtifactCopy(t *testing.T) {
 
 	origRun, origResolve := bw.RunCommand, bw.Resolve
 	var sawJS string
-	bw.RunCommand = func(_ context.Context, _ string, args []string, _ []string) ([]byte, error) {
+	bw.RunCommand = func(_ context.Context, _ string, args, _ []string) ([]byte, error) {
 		for i, a := range args {
 			if a == "-c" && i+1 < len(args) {
 				sawJS = args[i+1]

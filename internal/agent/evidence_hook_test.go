@@ -6,13 +6,14 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/damien1141/a1/internal/evidence"
 	"github.com/damien1141/a1/internal/llm"
 	"github.com/damien1141/a1/internal/permission"
 	"github.com/damien1141/a1/internal/session"
 	"github.com/damien1141/a1/internal/tools"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 var (

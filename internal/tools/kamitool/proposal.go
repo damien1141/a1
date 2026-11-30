@@ -31,7 +31,7 @@ type proposalInput struct {
 	Date         string            `json:"date,omitempty"`
 	Sections     []ProposalSection `json:"sections"`
 	Format       string            `json:"format,omitempty"` // "pdf" (default) or "docx"
-	Output       string            `json:"output,omitempty"`  // output path; default ~/download/
+	Output       string            `json:"output,omitempty"` // output path; default ~/download/
 }
 
 var proposalDescription = `Generate a Kami-styled proposal document.
@@ -315,7 +315,7 @@ func renderProposalDOCX(in proposalInput, path string) error {
 		run.Properties().SetSize(measurement.Distance(24 * measurement.Point))
 		run.Properties().SetBold(true)
 		run.Properties().SetColor(color.FromHex(cfg.headingColor))
-		para.Properties().SetSpacing(0, measurement.Distance(6 * measurement.Point))
+		para.Properties().SetSpacing(0, measurement.Distance(6*measurement.Point))
 	}
 	if in.Subtitle != "" {
 		para := doc.AddParagraph()
@@ -324,7 +324,7 @@ func renderProposalDOCX(in proposalInput, path string) error {
 		run.Properties().SetFontFamily(cfg.fontFamily)
 		run.Properties().SetSize(measurement.Distance(13 * measurement.Point))
 		run.Properties().SetColor(color.FromHex("8B7E66"))
-		para.Properties().SetSpacing(0, measurement.Distance(18 * measurement.Point))
+		para.Properties().SetSpacing(0, measurement.Distance(18*measurement.Point))
 	}
 	if in.Author != "" || in.Organization != "" || in.Date != "" {
 		para := doc.AddParagraph()
@@ -343,7 +343,7 @@ func renderProposalDOCX(in proposalInput, path string) error {
 		run.Properties().SetFontFamily(cfg.fontFamily)
 		run.Properties().SetSize(measurement.Distance(10 * measurement.Point))
 		run.Properties().SetColor(color.FromHex("8B7E66"))
-		para.Properties().SetSpacing(0, measurement.Distance(36 * measurement.Point))
+		para.Properties().SetSpacing(0, measurement.Distance(36*measurement.Point))
 	}
 
 	// Body sections.

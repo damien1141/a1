@@ -79,6 +79,10 @@ func NewBuiltinRegistry(
 		Ctrl: ctrl,
 		Bus:  bus,
 	}
+	agentsSelector := &AgentsSelectorCommands{
+		Ctrl: ctrl,
+		Bus:  bus,
+	}
 	contextCmd := &ContextCommands{
 		Bus: bus,
 		Snap: func() session.Snapshot {
@@ -118,6 +122,7 @@ func NewBuiltinRegistry(
 	config.Register(r)
 	personaCmd.Register(r)
 	toolBudget.Register(r)
+	agentsSelector.Register(r)
 	contextCmd.Register(r)
 	compactCmd.Register(r)
 

@@ -19,8 +19,8 @@ import "strings"
 //     to the update prompt, so stale evidence is never folded forward and
 //     the summarizer is never tempted to restate it.
 const (
-        evidenceRecordOpen  = "<evidence-record>"
-        evidenceRecordClose = "</evidence-record>"
+	evidenceRecordOpen  = "<evidence-record>"
+	evidenceRecordClose = "</evidence-record>"
 )
 
 // wrapEvidenceRecord delimits the harness evidence content. Empty content
@@ -28,17 +28,17 @@ const (
 // contract (e.g. a plain chat session) gets no record at all, so its
 // summaries are byte-identical to pre-evidence compaction output.
 func wrapEvidenceRecord(content string) string {
-        content = strings.TrimSpace(content)
-        if content == "" {
-                return ""
-        }
-        var b strings.Builder
-        b.WriteString(evidenceRecordOpen)
-        b.WriteString("\n")
-        b.WriteString(content)
-        b.WriteString("\n")
-        b.WriteString(evidenceRecordClose)
-        return b.String()
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(evidenceRecordOpen)
+	b.WriteString("\n")
+	b.WriteString(content)
+	b.WriteString("\n")
+	b.WriteString(evidenceRecordClose)
+	return b.String()
 }
 
 // stripEvidenceRecord removes every complete evidence record from a summary,
@@ -49,20 +49,20 @@ func wrapEvidenceRecord(content string) string {
 // one is not ours to interpret — cutting to EOF on user content that merely
 // mentions the marker would eat real summary text).
 func stripEvidenceRecord(s string) string {
-        for {
-                start := strings.Index(s, evidenceRecordOpen)
-                if start < 0 {
-                        return s
-                }
-                end := strings.Index(s[start+len(evidenceRecordOpen):], evidenceRecordClose)
-                if end < 0 {
-                        return s
-                }
-                end += start + len(evidenceRecordOpen) + len(evidenceRecordClose)
-                cutStart := start
-                if cutStart >= 2 && s[cutStart-2:cutStart] == "\n\n" {
-                        cutStart -= 2
-                }
-                s = s[:cutStart] + s[end:]
-        }
+	for {
+		start := strings.Index(s, evidenceRecordOpen)
+		if start < 0 {
+			return s
+		}
+		end := strings.Index(s[start+len(evidenceRecordOpen):], evidenceRecordClose)
+		if end < 0 {
+			return s
+		}
+		end += start + len(evidenceRecordOpen) + len(evidenceRecordClose)
+		cutStart := start
+		if cutStart >= 2 && s[cutStart-2:cutStart] == "\n\n" {
+			cutStart -= 2
+		}
+		s = s[:cutStart] + s[end:]
+	}
 }

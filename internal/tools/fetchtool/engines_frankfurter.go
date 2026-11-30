@@ -61,10 +61,10 @@ func (frankfurterEngine) Matches(query string) bool {
 // endpoint. The "rates" map always contains exactly one entry (the
 // target currency) keyed by ISO code.
 type frankfurterLatestResponse struct {
-	Amount   float64           `json:"amount"`
-	Base     string            `json:"base"`
-	Date     string            `json:"date"` // YYYY-MM-DD
-	Rates    map[string]float64 `json:"rates"`
+	Amount float64            `json:"amount"`
+	Base   string             `json:"base"`
+	Date   string             `json:"date"` // YYYY-MM-DD
+	Rates  map[string]float64 `json:"rates"`
 }
 
 func (e *frankfurterEngine) Search(ctx context.Context, query string, _ searchOptions) (*SearchResponse, error) {

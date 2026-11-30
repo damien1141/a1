@@ -1,11 +1,11 @@
 package fetchtool
 
 import (
-        "context"
-        "time"
+	"context"
+	"time"
 
-        "github.com/damien1141/a1/internal/debuglog"
-        "github.com/damien1141/a1/internal/llm/jev"
+	"github.com/damien1141/a1/internal/debuglog"
+	"github.com/damien1141/a1/internal/llm/jev"
 )
 
 // JEV engine classification: the decision model picks the search engine.
@@ -36,8 +36,8 @@ type jevAsker = jev.Asker
 
 // jevClassifier asks the decision model which engine should handle a query.
 type jevClassifier struct {
-        asker   jevAsker
-        timeout time.Duration
+	asker   jevAsker
+	timeout time.Duration
 }
 
 // newJevClassifier returns nil unless a decision model is configured
@@ -46,10 +46,10 @@ type jevClassifier struct {
 // The asker resolves its backend per call, so a config edit between
 // searches applies to the next one.
 func newJevClassifier() *jevClassifier {
-        if !jev.Configured() {
-                return nil
-        }
-        return &jevClassifier{asker: jev.NewConfiguredAsker(), timeout: jev.EffectiveTimeout(jevClassifyTimeout)}
+	if !jev.Configured() {
+		return nil
+	}
+	return &jevClassifier{asker: jev.NewConfiguredAsker(), timeout: jev.EffectiveTimeout(jevClassifyTimeout)}
 }
 
 // jevEngineCriteria maps every router-selectable engine to its Choice
@@ -57,45 +57,45 @@ func newJevClassifier() *jevClassifier {
 // browser fallback is deliberately absent — it is an emergency path, not a
 // routing choice.
 var jevEngineCriteria = map[string]any{
-        "frankfurter":   "Currency conversion between named ISO codes (e.g. USD to EUR, '100 dollars in yen'). Never anything else.",
-        "mdn":           "Web-platform reference: CSS properties, HTML elements/attributes, DOM APIs, SVG, browser behavior, JavaScript language semantics as documented for the browser.",
-        "npm":           "JavaScript/TypeScript package discovery — finding, choosing, or comparing libraries from the npm registry.",
-        "crates":        "Rust crate discovery — finding, choosing, or comparing libraries from crates.io.",
-        "github":        "Finding repositories, projects, or source code on GitHub; library discovery for ecosystems without their own registry engine above.",
-        "reddit":        "Community opinion, experience reports, and discussions — 'what do people think', recommendations, pros/cons from practitioners. Explicit reddit asks.",
-        "hackernews":    "Practitioner discussion and tech-industry commentary; launch/news threads; 'what does HN think'.",
-        "stackexchange": "Programming Q&A: concrete technical problems with right answers — errors, APIs, algorithms, configuration, language usage.",
-        "arxiv":         "Academic papers and research preprints.",
-        "wikipedia":     "Encyclopedic facts: concepts, people, history, science, definitions — general-knowledge lookup.",
-        "merged":        "General web search plus community threads — anything not clearly served by a specific engine above.",
+	"frankfurter":   "Currency conversion between named ISO codes (e.g. USD to EUR, '100 dollars in yen'). Never anything else.",
+	"mdn":           "Web-platform reference: CSS properties, HTML elements/attributes, DOM APIs, SVG, browser behavior, JavaScript language semantics as documented for the browser.",
+	"npm":           "JavaScript/TypeScript package discovery — finding, choosing, or comparing libraries from the npm registry.",
+	"crates":        "Rust crate discovery — finding, choosing, or comparing libraries from crates.io.",
+	"github":        "Finding repositories, projects, or source code on GitHub; library discovery for ecosystems without their own registry engine above.",
+	"reddit":        "Community opinion, experience reports, and discussions — 'what do people think', recommendations, pros/cons from practitioners. Explicit reddit asks.",
+	"hackernews":    "Practitioner discussion and tech-industry commentary; launch/news threads; 'what does HN think'.",
+	"stackexchange": "Programming Q&A: concrete technical problems with right answers — errors, APIs, algorithms, configuration, language usage.",
+	"arxiv":         "Academic papers and research preprints.",
+	"wikipedia":     "Encyclopedic facts: concepts, people, history, science, definitions — general-knowledge lookup.",
+	"merged":        "General web search plus community threads — anything not clearly served by a specific engine above.",
 }
 
 // classify asks one Choice question and returns the chosen engine name.
 // ok is false on error, timeout, a missing/mistyped answer, or a choice
 // outside jevEngineCriteria — every such case falls back to the predicates.
 func (c *jevClassifier) classify(ctx context.Context, query string) (string, bool) {
-        if c == nil || c.asker == nil || query == "" {
-                return "", false
-        }
-        qCtx, cancel := context.WithTimeout(ctx, c.timeout)
-        defer cancel()
-        resp, err := c.asker.SystemOneWithOptions(qCtx, query, jev.Questions{
-                "engine": jev.Choice{
-                        Instructions: "Pick the single best source to answer this search query. Prefer the most authoritative specific source over a general web search; prefer community sources when the query asks for opinions or experience; prefer reference docs over forums for 'what is / how does X work' web-platform questions.",
-                        Criteria:     jevEngineCriteria,
-                },
-        }, jev.Options{})
-        if err != nil {
-                debuglog.Logf("fetch: jev classify: %v", err)
-                return "", false
-        }
-        ans, ok := resp.Answers["engine"]
-        if !ok || ans.Type != jev.AnswerChoice {
-                return "", false
-        }
-        if _, known := jevEngineCriteria[ans.Choice]; !known {
-                debuglog.Logf("fetch: jev classify picked unknown engine %q", ans.Choice)
-                return "", false
-        }
-        return ans.Choice, true
+	if c == nil || c.asker == nil || query == "" {
+		return "", false
+	}
+	qCtx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	resp, err := c.asker.SystemOneWithOptions(qCtx, query, jev.Questions{
+		"engine": jev.Choice{
+			Instructions: "Pick the single best source to answer this search query. Prefer the most authoritative specific source over a general web search; prefer community sources when the query asks for opinions or experience; prefer reference docs over forums for 'what is / how does X work' web-platform questions.",
+			Criteria:     jevEngineCriteria,
+		},
+	}, jev.Options{})
+	if err != nil {
+		debuglog.Logf("fetch: jev classify: %v", err)
+		return "", false
+	}
+	ans, ok := resp.Answers["engine"]
+	if !ok || ans.Type != jev.AnswerChoice {
+		return "", false
+	}
+	if _, known := jevEngineCriteria[ans.Choice]; !known {
+		debuglog.Logf("fetch: jev classify picked unknown engine %q", ans.Choice)
+		return "", false
+	}
+	return ans.Choice, true
 }

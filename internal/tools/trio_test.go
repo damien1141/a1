@@ -68,7 +68,9 @@ func TestNewRegistryLookupVsNaiveScan_Differential(t *testing.T) {
 // DefaultTools with the write-capable registrations ("write", "script")
 // filtered out, in the same order.
 func TestReadonlyToolsVsDefaultMinusWritable_Differential(t *testing.T) {
-	writable := map[string]bool{"write": true, "script": true}
+	// multi_edit is a write tool: it modifies files, so it is excluded from the
+	// read-only set exactly like write and script.
+	writable := map[string]bool{"write": true, "script": true, "multi_edit": true}
 
 	want := make([]string, 0, len(DefaultTools()))
 	for _, t := range DefaultTools() {

@@ -1,19 +1,19 @@
 package webserver
 
 import (
-        "net/http"
-        "net/http/httptest"
-        "os"
-        "path/filepath"
-        "strings"
-        "testing"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
 
-        "github.com/stretchr/testify/assert"
-        "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
-        "github.com/damien1141/a1/internal/permission"
-        "github.com/damien1141/a1/internal/persona"
-        "github.com/damien1141/a1/internal/project"
+	"github.com/damien1141/a1/internal/permission"
+	"github.com/damien1141/a1/internal/persona"
+	"github.com/damien1141/a1/internal/project"
 )
 
 // The persona-switch proof tests. The engine-side halves of these fixes are
@@ -36,13 +36,13 @@ import (
 // resumable session file, then primes the registries. The HOME override keeps
 // the shared memory bank (memStoreFor) inside the test sandbox.
 func newPersonaProofServer(t *testing.T) (*Server, *persona.Store, *project.Project, string) {
-        t.Helper()
+	t.Helper()
 
-        home := t.TempDir()
-        t.Setenv("HOME", home)
-        require.NoError(t, os.MkdirAll(filepath.Join(home, ".a1"), 0o755))
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".a1"), 0o755))
 
-        cfgYAML := `models:
+	cfgYAML := `models:
   - name: big-model
     api: openai
     api_key: test-key
@@ -53,52 +53,53 @@ func newPersonaProofServer(t *testing.T) (*Server, *persona.Store, *project.Proj
     api_key: test-key
     context_window: 8000
 `
-        require.NoError(t, os.WriteFile(filepath.Join(home, ".a1", "config.yaml"), []byte(cfgYAML), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".a1", "config.yaml"), []byte(cfgYAML), 0o644))
 
-        proj, err := project.Discover(t.TempDir())
-        require.NoError(t, err)
-        require.NoError(t, proj.LoadConfig())
+	proj, err := project.Discover(t.TempDir())
+	require.NoError(t, err)
+	require.NoError(t, proj.LoadConfig())
 
-        // A minimal but valid session file so liveFor(WithResumeID) accepts it.
-        sessionDir := proj.SessionDir()
-        require.NoError(t, os.MkdirAll(sessionDir, 0o755))
-        const sessionID = "c1d2e3f405162738495a6b7c8d9e0f11"
-        require.NoError(t, os.WriteFile(filepath.Join(sessionDir, "probe_"+sessionID+".jsonl"), []byte(
-                `{"type":"EntrySession","id":"`+sessionID+`","timestamp":"2026-10-29T10-00-00","cwd":"`+t.TempDir()+`"}`+"\n"+
-                        `{"type":"EntryMessage","id":"m1","parentID":null,"timestamp":"2026-10-29T10:00:01-05:00",`+
-                        `"message":{"role":"user","content":"hello"}}`+"\n"), 0o600))
+	// A minimal but valid session file so liveFor(WithResumeID) accepts it.
+	sessionDir := proj.SessionDir()
+	require.NoError(t, os.MkdirAll(sessionDir, 0o755))
+	const sessionID = "c1d2e3f405162738495a6b7c8d9e0f11"
+	require.NoError(t, os.WriteFile(filepath.Join(sessionDir, "probe_"+sessionID+".jsonl"), []byte(
+		`{"type":"EntrySession","id":"`+sessionID+`","timestamp":"2026-10-29T10-00-00","cwd":"`+t.TempDir()+`"}`+"\n"+
+			`{"type":"EntryMessage","id":"m1","parentID":null,"timestamp":"2026-10-29T10:00:01-05:00",`+
+			`"message":{"role":"user","content":"hello"}}`+"\n",
+	), 0o600))
 
-        store := persona.NewStore(filepath.Join(t.TempDir(), "personas"))
-        s := &Server{
-                proj:         proj,
-                modes:        newModeState(),
-                pins:         newPinnedSessions(t.TempDir()),
-                personaStore: store,
-        }
-        s.initMaps()
-        return s, store, proj, sessionID
+	store := persona.NewStore(filepath.Join(t.TempDir(), "personas"))
+	s := &Server{
+		proj:         proj,
+		modes:        newModeState(),
+		pins:         newPinnedSessions(t.TempDir()),
+		personaStore: store,
+	}
+	s.initMaps()
+	return s, store, proj, sessionID
 }
 
 // proofLiveEngine builds the live engine through liveFor — the same path the
 // first prompt / transcript load takes — so the assertions run against an
 // engine carrying the real engineOptions wiring.
 func proofLiveEngine(t *testing.T, s *Server, sessionID string) *liveEngine {
-        t.Helper()
-        le, err := s.liveFor(sessionID)
-        require.NoError(t, err)
-        require.NotNil(t, le.engine)
-        return le
+	t.Helper()
+	le, err := s.liveFor(sessionID)
+	require.NoError(t, err)
+	require.NotNil(t, le.engine)
+	return le
 }
 
 // switchPersona drives the real POST /api/personas/active handler and fails
 // the test on anything but 200 — a switch that errors must never look like a
 // pass.
 func switchPersona(t *testing.T, s *Server, id string) {
-        t.Helper()
-        req := httptest.NewRequest(http.MethodPost, "/api/personas/active", strings.NewReader(`{"id":"`+id+`"}`))
-        rec := httptest.NewRecorder()
-        s.handleSetActivePersona(rec, req)
-        require.Equal(t, http.StatusOK, rec.Code, "persona switch to %q failed: %s", id, rec.Body.String())
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/api/personas/active", strings.NewReader(`{"id":"`+id+`"}`))
+	rec := httptest.NewRecorder()
+	s.handleSetActivePersona(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, "persona switch to %q failed: %s", id, rec.Body.String())
 }
 
 // TestPersonaSwitchRescalesStateContextWindow pins the context-window fix at
@@ -109,42 +110,42 @@ func switchPersona(t *testing.T, s *Server, id string) {
 // window. This is the TODO spec test for the "context-window recalc on
 // persona switch" item.
 func TestPersonaSwitchRescalesStateContextWindow(t *testing.T) {
-        s, store, _, sessionID := newPersonaProofServer(t)
+	s, store, _, sessionID := newPersonaProofServer(t)
 
-        // A persona pinned to the small-window model.
-        small, err := store.Create("tiny", "runs the small-window model", "")
-        require.NoError(t, err)
-        model := "small-model"
-        _, err = store.SetSettings(small.ID, &model, nil, nil)
-        require.NoError(t, err)
-        // Create auto-activates: park the default persona back in the active slot
-        // so the engine builds under the base model, like a session that started
-        // before any switch.
-        require.NoError(t, store.SetActive(persona.DefaultPersonaID))
+	// A persona pinned to the small-window model.
+	small, err := store.Create("tiny", "runs the small-window model", "")
+	require.NoError(t, err)
+	model := "small-model"
+	_, err = store.SetSettings(small.ID, &model, nil, nil)
+	require.NoError(t, err)
+	// Create auto-activates: park the default persona back in the active slot
+	// so the engine builds under the base model, like a session that started
+	// before any switch.
+	require.NoError(t, store.SetActive(persona.DefaultPersonaID))
 
-        le := proofLiveEngine(t, s, sessionID)
+	le := proofLiveEngine(t, s, sessionID)
 
-        // Baseline: the engine (and the footer) run on the big model's window.
-        require.Equal(t, "big-model", le.engine.ModelName())
-        require.Equal(t, 128000, s.stateView().ContextWindow,
-                "baseline: the footer's denominator is the default model's window")
+	// Baseline: the engine (and the footer) run on the big model's window.
+	require.Equal(t, "big-model", le.engine.ModelName())
+	require.Equal(t, 128000, s.stateView().ContextWindow,
+		"baseline: the footer's denominator is the default model's window")
 
-        // Switch to the small-window persona: the denominator must follow on the
-        // switch itself.
-        switchPersona(t, s, small.ID)
-        assert.Equal(t, "small-model", le.engine.ModelName(),
-                "the live engine must run the persona's model after the switch")
-        assert.Equal(t, 8000, le.engine.ContextWindow(),
-                "the engine's runtime window must re-seed to the persona model's window")
-        assert.Equal(t, 8000, s.stateView().ContextWindow,
-                "the state payload's contextWindow must equal the persona model's configured window (not the previous model's)")
+	// Switch to the small-window persona: the denominator must follow on the
+	// switch itself.
+	switchPersona(t, s, small.ID)
+	assert.Equal(t, "small-model", le.engine.ModelName(),
+		"the live engine must run the persona's model after the switch")
+	assert.Equal(t, 8000, le.engine.ContextWindow(),
+		"the engine's runtime window must re-seed to the persona model's window")
+	assert.Equal(t, 8000, s.stateView().ContextWindow,
+		"the state payload's contextWindow must equal the persona model's configured window (not the previous model's)")
 
-        // Switch back to the default persona: the base model AND its window come
-        // back. Before the fix, the last persona's window leaked forward.
-        switchPersona(t, s, persona.DefaultPersonaID)
-        assert.Equal(t, "big-model", le.engine.ModelName())
-        assert.Equal(t, 128000, s.stateView().ContextWindow,
-                "switching back to the default must restore the base model's window")
+	// Switch back to the default persona: the base model AND its window come
+	// back. Before the fix, the last persona's window leaked forward.
+	switchPersona(t, s, persona.DefaultPersonaID)
+	assert.Equal(t, "big-model", le.engine.ModelName())
+	assert.Equal(t, 128000, s.stateView().ContextWindow,
+		"switching back to the default must restore the base model's window")
 }
 
 // TestPersonaSwitchFlipsPermissionGate pins the permission-mode fix at the
@@ -154,52 +155,52 @@ func TestPersonaSwitchRescalesStateContextWindow(t *testing.T) {
 // persona must restore the previous mode. Asserting the setter was called is
 // not enough — this test asserts gate decisions, the TODO spec's requirement.
 func TestPersonaSwitchFlipsPermissionGate(t *testing.T) {
-        s, store, proj, sessionID := newPersonaProofServer(t)
+	s, store, proj, sessionID := newPersonaProofServer(t)
 
-        // A readonly persona.
-        ro, err := store.Create("auditor", "read-only reviewer", "")
-        require.NoError(t, err)
-        mode := "readonly"
-        _, err = store.SetSettings(ro.ID, nil, &mode, nil)
-        require.NoError(t, err)
-        require.NoError(t, store.SetActive(persona.DefaultPersonaID))
+	// A readonly persona.
+	ro, err := store.Create("auditor", "read-only reviewer", "")
+	require.NoError(t, err)
+	mode := "readonly"
+	_, err = store.SetSettings(ro.ID, nil, &mode, nil)
+	require.NoError(t, err)
+	require.NoError(t, store.SetActive(persona.DefaultPersonaID))
 
-        le := proofLiveEngine(t, s, sessionID)
+	le := proofLiveEngine(t, s, sessionID)
 
-        // A write INSIDE the project root: the readonly gate must deny it on
-        // mode grounds, not workspace-fence grounds.
-        writeReq := permission.Request{Action: permission.ActionWrite, Paths: []string{proj.Root() + "/f.txt"}}
+	// A write INSIDE the project root: the readonly gate must deny it on
+	// mode grounds, not workspace-fence grounds.
+	writeReq := permission.Request{Action: permission.ActionWrite, Paths: []string{proj.Root() + "/f.txt"}}
 
-        // Baseline: interactive mode allows the write (both the server's resolved
-        // gate and the live engine's own gate instance).
-        dec, _ := s.gate().Check(t.Context(), writeReq)
-        require.Equal(t, permission.Allow, dec, "baseline: interactive allows the write")
-        dec, _ = le.engine.Gate().Check(t.Context(), writeReq)
-        require.Equal(t, permission.Allow, dec, "baseline: the live engine's gate allows the write")
+	// Baseline: interactive mode allows the write (both the server's resolved
+	// gate and the live engine's own gate instance).
+	dec, _ := s.gate().Check(t.Context(), writeReq)
+	require.Equal(t, permission.Allow, dec, "baseline: interactive allows the write")
+	dec, _ = le.engine.Gate().Check(t.Context(), writeReq)
+	require.Equal(t, permission.Allow, dec, "baseline: the live engine's gate allows the write")
 
-        // Switch to the readonly persona.
-        switchPersona(t, s, ro.ID)
+	// Switch to the readonly persona.
+	switchPersona(t, s, ro.ID)
 
-        assert.Equal(t, permission.ModeReadonly, s.modeStore().mode(),
-                "the mode store must carry the persona's mode after the switch")
-        assert.Equal(t, "readonly", s.stateView().Mode,
-                "the state payload's mode (the UI pill) must follow the switch")
-        dec, reason := s.gate().Check(t.Context(), writeReq)
-        assert.Equal(t, permission.Deny, dec, "the server's gate must deny writes under the readonly persona")
-        assert.Contains(t, reason, "readonly")
-        dec, _ = le.engine.Gate().Check(t.Context(), writeReq)
-        assert.Equal(t, permission.Deny, dec,
-                "the LIVE ENGINE's gate must deny too — the switch has to reach the executor, not just the mode store")
+	assert.Equal(t, permission.ModeReadonly, s.modeStore().mode(),
+		"the mode store must carry the persona's mode after the switch")
+	assert.Equal(t, "readonly", s.stateView().Mode,
+		"the state payload's mode (the UI pill) must follow the switch")
+	dec, reason := s.gate().Check(t.Context(), writeReq)
+	assert.Equal(t, permission.Deny, dec, "the server's gate must deny writes under the readonly persona")
+	assert.Contains(t, reason, "readonly")
+	dec, _ = le.engine.Gate().Check(t.Context(), writeReq)
+	assert.Equal(t, permission.Deny, dec,
+		"the LIVE ENGINE's gate must deny too — the switch has to reach the executor, not just the mode store")
 
-        // Switch back to the default persona: the base mode (interactive) is
-        // restored — WithBasePermissionMode exists for exactly this.
-        switchPersona(t, s, persona.DefaultPersonaID)
-        assert.Equal(t, permission.ModeInteractive, s.modeStore().mode(),
-                "switching back to the default must restore the base mode")
-        dec, _ = s.gate().Check(t.Context(), writeReq)
-        assert.Equal(t, permission.Allow, dec, "the write is allowed again after the switch back")
-        dec, _ = le.engine.Gate().Check(t.Context(), writeReq)
-        assert.Equal(t, permission.Allow, dec, "the live engine's gate allows again")
+	// Switch back to the default persona: the base mode (interactive) is
+	// restored — WithBasePermissionMode exists for exactly this.
+	switchPersona(t, s, persona.DefaultPersonaID)
+	assert.Equal(t, permission.ModeInteractive, s.modeStore().mode(),
+		"switching back to the default must restore the base mode")
+	dec, _ = s.gate().Check(t.Context(), writeReq)
+	assert.Equal(t, permission.Allow, dec, "the write is allowed again after the switch back")
+	dec, _ = le.engine.Gate().Check(t.Context(), writeReq)
+	assert.Equal(t, permission.Allow, dec, "the live engine's gate allows again")
 }
 
 // TestPersonaSwitchMovesMemoryToggle pins the memory-toggle fix at the
@@ -212,53 +213,53 @@ func TestPersonaSwitchFlipsPermissionGate(t *testing.T) {
 // "memory toggle doesn't follow the persona" report — the engine-side matrix
 // is pinned in internal/agent/memory_loop_test.go.
 func TestPersonaSwitchMovesMemoryToggle(t *testing.T) {
-        s, store, _, sessionID := newPersonaProofServer(t)
+	s, store, _, sessionID := newPersonaProofServer(t)
 
-        // Personas with explicit memory settings on both sides.
-        onVal, offVal := true, false
-        elephant, err := store.Create("elephant", "memory explicitly on", "")
-        require.NoError(t, err)
-        _, err = store.SetSettings(elephant.ID, nil, nil, &onVal)
-        require.NoError(t, err)
-        amnesiac, err := store.Create("amnesiac", "memory explicitly off", "")
-        require.NoError(t, err)
-        _, err = store.SetSettings(amnesiac.ID, nil, nil, &offVal)
-        require.NoError(t, err)
-        require.NoError(t, store.SetActive(persona.DefaultPersonaID))
+	// Personas with explicit memory settings on both sides.
+	onVal, offVal := true, false
+	elephant, err := store.Create("elephant", "memory explicitly on", "")
+	require.NoError(t, err)
+	_, err = store.SetSettings(elephant.ID, nil, nil, &onVal)
+	require.NoError(t, err)
+	amnesiac, err := store.Create("amnesiac", "memory explicitly off", "")
+	require.NoError(t, err)
+	_, err = store.SetSettings(amnesiac.ID, nil, nil, &offVal)
+	require.NoError(t, err)
+	require.NoError(t, store.SetActive(persona.DefaultPersonaID))
 
-        // The global settings toggle stays OFF the whole test — every flip below
-        // must come from the persona alone.
-        require.False(t, s.stateStore().snapshot().MemoryEnabled)
+	// The global settings toggle stays OFF the whole test — every flip below
+	// must come from the persona alone.
+	require.False(t, s.stateStore().snapshot().MemoryEnabled)
 
-        le := proofLiveEngine(t, s, sessionID)
+	le := proofLiveEngine(t, s, sessionID)
 
-        // Baseline: default persona inherits the global toggle — off, no tools.
-        assert.False(t, s.stateView().MemoryEnabled)
-        assert.False(t, le.engine.MemoryEnabled())
-        assert.False(t, le.engine.HasTool("remember"),
-                "baseline: global toggle off + default persona = memory tools unregistered")
+	// Baseline: default persona inherits the global toggle — off, no tools.
+	assert.False(t, s.stateView().MemoryEnabled)
+	assert.False(t, le.engine.MemoryEnabled())
+	assert.False(t, le.engine.HasTool("remember"),
+		"baseline: global toggle off + default persona = memory tools unregistered")
 
-        // Switch to the opt-in persona: memory turns ON despite the global knob.
-        switchPersona(t, s, elephant.ID)
-        assert.True(t, s.stateView().MemoryEnabled,
-                "the state payload's memory chip must report the persona's explicit ON over the global OFF")
-        assert.True(t, le.engine.MemoryEnabled(),
-                "the live engine's effective memory state must follow the persona")
-        assert.True(t, le.engine.HasTool("remember"),
-                "switching to an opted-in persona must attach the shared bank and register remember/recall")
+	// Switch to the opt-in persona: memory turns ON despite the global knob.
+	switchPersona(t, s, elephant.ID)
+	assert.True(t, s.stateView().MemoryEnabled,
+		"the state payload's memory chip must report the persona's explicit ON over the global OFF")
+	assert.True(t, le.engine.MemoryEnabled(),
+		"the live engine's effective memory state must follow the persona")
+	assert.True(t, le.engine.HasTool("remember"),
+		"switching to an opted-in persona must attach the shared bank and register remember/recall")
 
-        // Switch to the opt-out persona: the whole surface turns OFF.
-        switchPersona(t, s, amnesiac.ID)
-        assert.False(t, s.stateView().MemoryEnabled)
-        assert.False(t, le.engine.MemoryEnabled())
-        assert.False(t, le.engine.HasTool("remember"),
-                "switching to an opted-out persona must detach the bank and unregister the memory tools")
+	// Switch to the opt-out persona: the whole surface turns OFF.
+	switchPersona(t, s, amnesiac.ID)
+	assert.False(t, s.stateView().MemoryEnabled)
+	assert.False(t, le.engine.MemoryEnabled())
+	assert.False(t, le.engine.HasTool("remember"),
+		"switching to an opted-out persona must detach the bank and unregister the memory tools")
 
-        // Back to the default persona: inherits the global toggle (still off).
-        switchPersona(t, s, persona.DefaultPersonaID)
-        assert.False(t, s.stateView().MemoryEnabled,
-                "the default persona falls back to the global toggle")
-        assert.False(t, le.engine.HasTool("remember"))
+	// Back to the default persona: inherits the global toggle (still off).
+	switchPersona(t, s, persona.DefaultPersonaID)
+	assert.False(t, s.stateView().MemoryEnabled,
+		"the default persona falls back to the global toggle")
+	assert.False(t, le.engine.HasTool("remember"))
 }
 
 // TestFreshEngineAdoptsActivePersona pins the new-session half of the
@@ -270,39 +271,39 @@ func TestPersonaSwitchMovesMemoryToggle(t *testing.T) {
 // was compensated at build time; the model and the mode leaked from the
 // global config.
 func TestFreshEngineAdoptsActivePersona(t *testing.T) {
-        s, store, proj, sessionID := newPersonaProofServer(t)
+	s, store, proj, sessionID := newPersonaProofServer(t)
 
-        // A persona carrying every override at once.
-        tiny, err := store.Create("tiny", "small model, readonly, memory on", "")
-        require.NoError(t, err)
-        model, mode := "small-model", "readonly"
-        onVal := true
-        _, err = store.SetSettings(tiny.ID, &model, &mode, &onVal)
-        require.NoError(t, err)
-        // Create auto-activated "tiny" — leave it active, the state a returning
-        // user's server is in when they open a fresh chat.
+	// A persona carrying every override at once.
+	tiny, err := store.Create("tiny", "small model, readonly, memory on", "")
+	require.NoError(t, err)
+	model, mode := "small-model", "readonly"
+	onVal := true
+	_, err = store.SetSettings(tiny.ID, &model, &mode, &onVal)
+	require.NoError(t, err)
+	// Create auto-activated "tiny" — leave it active, the state a returning
+	// user's server is in when they open a fresh chat.
 
-        le := proofLiveEngine(t, s, sessionID)
+	le := proofLiveEngine(t, s, sessionID)
 
-        assert.Equal(t, "small-model", le.engine.ModelName(),
-                "a fresh engine must adopt the active persona's model")
-        assert.Equal(t, 8000, le.engine.ContextWindow(),
-                "...and its context window")
-        assert.Equal(t, permission.ModeReadonly, s.modeStore().mode(),
-                "a fresh engine must adopt the active persona's permission mode")
-        assert.True(t, le.engine.MemoryEnabled(),
-                "a fresh engine must adopt the active persona's memory setting")
-        assert.True(t, le.engine.HasTool("remember"))
+	assert.Equal(t, "small-model", le.engine.ModelName(),
+		"a fresh engine must adopt the active persona's model")
+	assert.Equal(t, 8000, le.engine.ContextWindow(),
+		"...and its context window")
+	assert.Equal(t, permission.ModeReadonly, s.modeStore().mode(),
+		"a fresh engine must adopt the active persona's permission mode")
+	assert.True(t, le.engine.MemoryEnabled(),
+		"a fresh engine must adopt the active persona's memory setting")
+	assert.True(t, le.engine.HasTool("remember"))
 
-        // The adoption is behavioral, not cosmetic: the server's gate denies
-        // writes from the very first turn.
-        writeReq := permission.Request{Action: permission.ActionWrite, Paths: []string{proj.Root() + "/f.txt"}}
-        dec, _ := s.gate().Check(t.Context(), writeReq)
-        assert.Equal(t, permission.Deny, dec,
-                "the readonly persona's gate must be live before any switch happens")
-        dec, _ = le.engine.Gate().Check(t.Context(), writeReq)
-        assert.Equal(t, permission.Deny, dec)
+	// The adoption is behavioral, not cosmetic: the server's gate denies
+	// writes from the very first turn.
+	writeReq := permission.Request{Action: permission.ActionWrite, Paths: []string{proj.Root() + "/f.txt"}}
+	dec, _ := s.gate().Check(t.Context(), writeReq)
+	assert.Equal(t, permission.Deny, dec,
+		"the readonly persona's gate must be live before any switch happens")
+	dec, _ = le.engine.Gate().Check(t.Context(), writeReq)
+	assert.Equal(t, permission.Deny, dec)
 
-        // And the footer's denominator matches the adopted model, not the default.
-        assert.Equal(t, 8000, s.stateView().ContextWindow)
+	// And the footer's denominator matches the adopted model, not the default.
+	assert.Equal(t, 8000, s.stateView().ContextWindow)
 }

@@ -150,7 +150,12 @@ export function Dashboard({
     <div class="flex-1 flex flex-col min-h-0">
       {/* Widget area: scrolls when the grid exceeds the viewport. */}
       <div class="flex-1 overflow-y-auto">
-        <div class="max-w-5xl mx-auto px-6 pt-10 pb-6">
+        {/* Wider than the old 5xl: the activity grid is 53 columns of square
+            cells, and squeezing it into 1024px made each cell sub-10px before the
+            card was even full. 6xl gives the grid room while keeping the widget
+            row readable — the calendar/kanban below reflow into the extra space
+            rather than stretching. */}
+        <div class="max-w-6xl mx-auto px-6 pt-10 pb-6">
           {/* Hero: the brand mark, bigger than the chat-mode composer's,
               with the same staggered rise the welcome screen had. */}
           <div class="flex flex-col items-center mb-8 animate-rise-in">
@@ -165,9 +170,13 @@ export function Dashboard({
           </div>
 
           {/* Widget grid. */}
-          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 animate-rise-in" style={{ animationDelay: '80ms' }}>
+          {/* Six columns, not three: the row mixes ratios (usage 2:1, calendar 1:1)
+              and a 3-track grid cannot express a 50/50 split without leaving a
+              third unused. On six tracks every ratio lands whole — usage 4+2,
+              calendar 3+3. */}
+          <div class="grid grid-cols-1 lg:grid-cols-6 gap-4 animate-rise-in" style={{ animationDelay: '80ms' }}>
             {/* Usage tracker: the widest card — 53 weeks want the room. */}
-            <Card title="Usage" class="lg:col-span-2">
+            <Card title="Usage" class="lg:col-span-4">
               {usageFailed ? (
                 <p class="text-xs text-ink-muted py-6 text-center">Usage is unavailable right now.</p>
               ) : usage === null ? (
@@ -207,7 +216,7 @@ export function Dashboard({
             </Card>
 
             {/* Pinned sessions: pure composition over existing surfaces. */}
-            <Card title="Pinned sessions">
+            <Card title="Pinned sessions" class="lg:col-span-2">
               {pinned.length === 0 && recent.length === 0 ? (
                 <p class="text-xs text-ink-muted leading-relaxed">
                   No sessions yet — they appear here as you chat. Star one in the sidebar to pin it.
@@ -222,11 +231,12 @@ export function Dashboard({
             </Card>
 
             {/* The personal trio: kanban takes the full row (a board is
-                horizontal by nature), then the agenda (two cells) beside
-                the mail card — one cell, expanding into its overlay. */}
-            <KanbanBoard status={personal} onToast={onToast} class="lg:col-span-3" />
-            <AgendaCalendar status={personal} class="lg:col-span-2" />
-            <MailCard status={personal} onOpenReader={() => onOpenOverlay('mail')} onConfigure={() => onOpenOverlay('mail-accounts')} version={mailVersion} />
+                horizontal by nature), then calendar and mail split it evenly —
+                3 + 3 of six — so neither dominates. Both expand into their
+                overlays for the full view. */}
+            <KanbanBoard status={personal} onToast={onToast} class="lg:col-span-6" />
+            <AgendaCalendar status={personal} class="lg:col-span-3" />
+            <MailCard status={personal} onOpenReader={() => onOpenOverlay('mail')} onConfigure={() => onOpenOverlay('mail-accounts')} version={mailVersion} class="lg:col-span-3" />
           </div>
 
           {/* Quick actions. */}

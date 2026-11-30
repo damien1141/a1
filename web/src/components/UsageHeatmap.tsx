@@ -64,6 +64,15 @@ export function UsageHeatmap({ daily, selectedDay, onSelectDay }: Props) {
     // midnight between fetch and render.
     const last = daily.length > 0 ? daily[daily.length - 1] : undefined;
     const end = last ? new Date(last.date + 'T00:00:00Z') : new Date();
+    // Show a rolling window rather than the payload's full span. A 53-week grid
+    // is ~900px of 12px cells and forces a horizontal scrollbar inside the card,
+    // which is what made it read as cramped: the user sees a scroll trough, half
+    // a year of empty cells, and a grid that cannot be scanned at a glance.
+    // FULL width, fluid columns, 53 weeks — the original span. The cell pitch is
+    // what decides this: at ~870px of card, 53 weeks gives ~13px columns, which is
+    // nearly square against a 13px row. Narrowing the window to "fit" only traded a
+    // scrollbar for cells stretched into 30px flat bars. Columns now grow to share
+    // the row, so the grid spans the card at any width without scrolling.
     const days = daily.length || 371;
     const cells: { date: string; day: api.UsageDay | undefined; level: number; col: number; row: number; inWindow: boolean }[] = [];
     const cols = Math.ceil(days / 7);
@@ -139,36 +148,56 @@ export function UsageHeatmap({ daily, selectedDay, onSelectDay }: Props) {
           {totals.active} active day{totals.active === 1 ? '' : 's'} · {totals.messages.toLocaleString()} messages · {totals.toolCalls.toLocaleString()} tool calls · {(totals.tokens / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })}k tokens
         </span>
       </div>
+      {/* The grid is FLUID: each week column grows to share the card's width, so
+          the heatmap spans the full row instead of a fixed 12px lattice that left
+          a third of the card empty. Gap is spacing rather than per-cell margin so
+          the columns stay evenly distributed. */}
       <div ref={scrollRef} class="overflow-x-auto pb-1">
-        <div class="inline-block min-w-full">
-          {/* Month labels row: spans the same 14px column pitch as the grid. */}
-          <div class="flex ml-6 mb-1" style={{ height: '14px' }}>
+        {/* min-width: 53 columns need ~8px each to stay legible. Below that the
+            grid scrolls rather than squashing cells into unreadable slivers —
+            fluid when it fits, scroll only when it genuinely cannot. */}
+        <div style={{ minWidth: `${grid.cols * 8 + 32}px` }} class="pr-[2px]">
+          <div
+            class="gap-[3px] ml-8 mb-1"
+            style={{ display: 'grid', gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`, height: '12px' }}
+          >
             {Array.from({ length: grid.cols }, (_, col) => {
               const m = monthLabels.find(l => l.col === col);
               return (
-                <div key={col} class="flex-shrink-0 w-3 mr-[2px] text-[9px] text-ink-muted overflow-visible whitespace-nowrap">
+                <div key={col} class="min-w-0 text-[9px] leading-3 text-ink-muted overflow-visible whitespace-nowrap">
                   {m ? m.label : ''}
                 </div>
               );
             })}
           </div>
           <div class="flex">
-            {/* Weekday rail: Mon / Wed / Fri only — the full rail is noise. */}
-            <div class="w-6 flex-shrink-0 flex flex-col mr-1">
+            {/* Weekday rail: Mon / Wed / Fri only — the full rail is noise, and
+                rows are Sun-indexed so the odd rows are Mon/Wed/Fri. */}
+            {/* The rail stretches to the grid's height (the flex row's default
+                align-items:stretch) and distributes seven equal slots with the same
+                3px gap — so each label stays level with its row at any card width,
+                without needing to know the cell size. */}
+            <div class="w-8 flex-shrink-0 flex flex-col gap-[3px] mr-[3px]">
               {WEEKDAYS.map((wd, r) => (
-                <div key={wd} class="h-3 mb-[2px] text-[9px] leading-3 text-ink-muted">
-                  {r % 2 === 1 ? wd : ''}
+                <div key={wd} class="flex-1 flex items-center text-[9px] leading-none text-ink-muted">
+                  {r === 1 || r === 3 || r === 5 ? wd : ''}
                 </div>
               ))}
             </div>
-            {/* The grid proper: absolute-free, one flex column per week. */}
-            <div class="flex">
+            {/* One flex column per week. Cells are aspect-square, so the column
+                width decides the row height — a perfect square at every card
+                width. A fixed container height (the previous approach) made them
+                rectangles that changed shape as the card resized. */}
+            <div
+              class="flex-1 min-w-0 gap-[3px]"
+              style={{ display: 'grid', gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))` }}
+            >
               {Array.from({ length: grid.cols }, (_, col) => (
-                <div key={col} class="flex flex-col mr-[2px]">
+                <div key={col} class="min-w-0 flex flex-col gap-[3px]">
                   {Array.from({ length: 7 }, (_, row) => {
                     const cell = grid.cells.find(c => c.col === col && c.row === row);
                     if (!cell || !cell.inWindow) {
-                      return <div key={row} class="w-3 h-3 mb-[2px]" />;
+                      return <div key={row} class="w-full aspect-square" />;
                     }
                     const isSel = selectedDay === cell.date;
                     const isToday = cell.date === (daily[daily.length - 1]?.date ?? '');
@@ -176,7 +205,7 @@ export function UsageHeatmap({ daily, selectedDay, onSelectDay }: Props) {
                       <button
                         key={row}
                         type="button"
-                        class={`w-3 h-3 mb-[2px] rounded-[2px] transition-all duration-fast ${LEVEL_BG[cell.level] ?? ''} ${
+                        class={`w-full aspect-square rounded-[2px] transition-all duration-fast ${LEVEL_BG[cell.level] ?? ''} ${
                           isSel ? 'ring-1 ring-cinnabar ring-offset-1 ring-offset-paper-card' : 'hover:ring-1 hover:ring-seal/50'
                         } ${isToday && !isSel ? 'ring-1 ring-seal/60' : ''}`}
                         title={cell.day ? `${label(cell.date)} — ${fmtDay(cell.day)}` : `${label(cell.date)} — no activity`}

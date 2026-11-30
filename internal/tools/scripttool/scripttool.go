@@ -141,14 +141,16 @@ func runScript(ctx context.Context, input json.RawMessage) (tooldef.Result, erro
 	}
 	if strings.TrimSpace(in.Code) == "" {
 		return tooldef.Result{}, errors.New(
-			"no code provided: script requires Python source in 'code'. To run a shell command, use bash(command=...) instead")
+			"no code provided: script requires Python source in 'code'. To run a shell command, use bash(command=...) instead",
+		)
 	}
 	dispatch := tooldef.ScriptDispatchFrom(ctx)
 	if dispatch == nil {
 		// A bare executor (tests, embedding) never attached the dispatcher;
 		// executing the script anyway would strand every tool call.
 		return tooldef.Result{}, errors.New(
-			"script tool is not wired to a tool dispatcher in this session; use normal tool calls instead")
+			"script tool is not wired to a tool dispatcher in this session; use normal tool calls instead",
+		)
 	}
 	python, err := resolvePython()
 	if err != nil {
@@ -326,7 +328,8 @@ func assembleResult(
 		// and the model must not believe "full output" means all of it.
 		res.Hint = combineHints(res.Hint, fmt.Sprintf(
 			"output exceeded the %d-byte collection cap; the spill file holds only the first %d bytes — re-run with narrower output if more is required.",
-			maxSpillBytes, maxSpillBytes))
+			maxSpillBytes, maxSpillBytes,
+		))
 	}
 
 	// stderr rides under one marker so the model sees the failure inline;
@@ -345,7 +348,8 @@ func assembleResult(
 		res.Status = "timeout"
 		res.Error = fmt.Sprintf(
 			"script timed out after %ds and was killed; partial output above. A long-running step belongs in bash(), or raise timeout (max %ds).",
-			timeout, scriptMaxTimeout)
+			timeout, scriptMaxTimeout,
+		)
 		// The timeout message goes in the output too — an empty result
 		// makes models answer as if nothing happened.
 		res.Output = joinMarker(res.Output, "⏰ "+res.Error, "")
@@ -419,11 +423,13 @@ func capStdout(text string) (inline, spillPath string) {
 	spillPath, spillErr := spillStdout(text)
 	marker := fmt.Sprintf(
 		"[script stdout truncated: showing %d of %d bytes — full output: %s — read it back with read(path=%q, offset=...) instead of re-running]",
-		maxStdoutBytes, total, spillPath, spillPath)
+		maxStdoutBytes, total, spillPath, spillPath,
+	)
 	if spillErr != nil {
 		marker = fmt.Sprintf(
 			"[script stdout truncated: showing %d of %d bytes — spill failed (%v); re-run with narrower output if the omitted data is required]",
-			maxStdoutBytes, total, spillErr)
+			maxStdoutBytes, total, spillErr,
+		)
 		spillPath = ""
 	}
 	return text[:head] + marker + text[total-tail:], spillPath
@@ -468,7 +474,8 @@ var failureHintRules = []struct {
 		func(m []string) string {
 			return fmt.Sprintf(
 				"'%s' is not an a1tools function. Importable here: %s. For anything else, use the normal tool call instead of script.",
-				m[1], allowedToolNames())
+				m[1], allowedToolNames(),
+			)
 		},
 	},
 	{
@@ -482,7 +489,8 @@ var failureHintRules = []struct {
 		func(m []string) string {
 			return fmt.Sprintf(
 				"'%s' is not installed in the script interpreter (stdlib only). Run the code via bash() with the project's python instead, or use stdlib.",
-				m[1])
+				m[1],
+			)
 		},
 	},
 	{
@@ -542,7 +550,8 @@ func resolvePython() (string, error) {
 		}
 	}
 	return "", errors.New(
-		"script requires python3 and none was found on PATH; install python3 or use bash(command=...) for shell work instead")
+		"script requires python3 and none was found on PATH; install python3 or use bash(command=...) for shell work instead",
+	)
 }
 
 // workDir resolves the session cwd for the child (project-mode: scripts

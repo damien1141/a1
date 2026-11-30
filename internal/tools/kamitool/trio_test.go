@@ -3,13 +3,12 @@ package kamitool
 import (
 	"bufio"
 	"encoding/csv"
+	"html"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
-
-	"html"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -140,7 +139,8 @@ func TestRenderKamiCSV_MatchesGoldenRows_Differential(t *testing.T) {
 
 	path := filepath.Join(t.TempDir(), "rollout.csv")
 	require.NoError(t, renderKamiCSV(
-		docProposal, `Q3 "Launch", Plan`, sections, csvFixtureContent, path))
+		docProposal, `Q3 "Launch", Plan`, sections, csvFixtureContent, path,
+	))
 
 	f, err := os.Open(path)
 	require.NoError(t, err)

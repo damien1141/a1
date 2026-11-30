@@ -35,6 +35,22 @@ jobs:
           # Pin to go.mod — `stable` can jump ahead of golangci-lint's build Go.
           go-version-file: go.mod
 
+      # searchtool shells out to ripgrep; the file plane uses fd. Without them a
+      # whole class of tests fails with "ripgrep (rg) not found in PATH" — which
+      # read as a code failure rather than a missing binary. Ubuntu and macOS
+      # runners ship rg already, but pinning it here means the matrix does not
+      # depend on the image's generosity.
+      - name: Install search tools
+        if: runner.os != 'Windows'
+        run: |
+          if ! command -v rg >/dev/null 2>&1; then
+            if [ "$RUNNER_OS" = "macOS" ]; then brew install ripgrep fd; else
+              sudo apt-get update && sudo apt-get install -y --no-install-recommends ripgrep fd-find
+              command -v fd >/dev/null 2>&1 || sudo ln -s "$(command -v fdfind)" /usr/local/bin/fd
+            fi
+          fi
+          rg --version
+
       - name: Run tests
         run: ${{ matrix.test-command }}
 

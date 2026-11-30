@@ -47,6 +47,10 @@ type FooterChrome struct {
 	composer     labelComposer
 	labelContext func() session.Snapshot
 	liveJobs     func() int
+	// spendLabel returns the remaining-balance segment ("$128.22 left"), or "" when
+	// usage is unconfigured or unknown. Appended to the context readout, not shown
+	// as its own segment — both answer "how much room is left".
+	spendLabel func() string
 }
 
 // NewFooterChrome builds footer chrome with a fresh spinner and activity handler.
@@ -94,6 +98,13 @@ func (f *FooterChrome) SetLabelContext(fn func() session.Snapshot) {
 }
 
 // SetLiveJobs supplies live sub-agent job count for the footer row.
+// SetSpendLabel wires the usage segment. A nil fn (or one returning "") hides it.
+func (f *FooterChrome) SetSpendLabel(fn func() string) {
+	if f != nil {
+		f.spendLabel = fn
+	}
+}
+
 func (f *FooterChrome) SetLiveJobs(fn func() int) {
 	if f != nil {
 		f.liveJobs = fn
@@ -349,6 +360,13 @@ func (f *FooterChrome) contextReadout() layout.BorderLabel {
 	text := formatContextLabel(f.lastUsage, f.currentWindow())
 	if text == "" {
 		return layout.BorderLabel{}
+	}
+	// Usage rides beside the context readout rather than as its own segment: both
+	// answer "how much room is left", so a dot separator reads them as one figure.
+	if f.spendLabel != nil {
+		if spend := f.spendLabel(); spend != "" {
+			text += chrome.Sep + spend
+		}
 	}
 	return layout.BorderLabel{
 		Text:  text,

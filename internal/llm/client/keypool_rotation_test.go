@@ -26,7 +26,7 @@ type keyServer struct {
 	mu      sync.Mutex
 	hits    []keyHit
 	srvURL  string
-	respond func(hit keyHit, n int) (status int, retryAfter string, sse string)
+	respond func(hit keyHit, n int) (status int, retryAfter, sse string)
 }
 
 func newKeyServer(t *testing.T, respond func(hit keyHit, n int) (int, string, string)) *keyServer {

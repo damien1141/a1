@@ -17,7 +17,7 @@ import * as api from '../api';
 
 interface Props {
   status: api.PersonalStatus | null;
-  class?: string; // grid placement (e.g. lg:col-span-2) from the dashboard
+  class?: string; // grid placement (e.g. lg:col-span-3) from the dashboard
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

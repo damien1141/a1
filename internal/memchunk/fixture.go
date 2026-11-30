@@ -27,40 +27,52 @@ func FixtureTurns() []FixtureTurn {
 		// T1 — the mixed-content case. A real preference and a real environment
 		// fact share the turn with a stack trace. The old pipeline judged the
 		// whole message at once and dropped all three.
-		{Text: "I prefer tabs over spaces, and I run Arch btw. Here's the crash:\n\n" +
-			"```\npanic: runtime error: index out of range\n" +
-			"goroutine 1 [running]:\nmain.main()\n\t/src/main.go:42 +0x1d\n```\n" +
-			"Also the build fails on your machine but works on mine, so I'm not sure.",
-			Kind: KindProse},
+		{
+			Text: "I prefer tabs over spaces, and I run Arch btw. Here's the crash:\n\n" +
+				"```\npanic: runtime error: index out of range\n" +
+				"goroutine 1 [running]:\nmain.main()\n\t/src/main.go:42 +0x1d\n```\n" +
+				"Also the build fails on your machine but works on mine, so I'm not sure.",
+			Kind: KindProse,
+		},
 
 		// T2 — durable project decisions, stated plainly.
-		{Text: "We settled on SQLite for the vault layer. The schema is owned by the " +
-			"subsystem, not by core migrations. That decision is final.",
-			Kind: KindProse},
+		{
+			Text: "We settled on SQLite for the vault layer. The schema is owned by the " +
+				"subsystem, not by core migrations. That decision is final.",
+			Kind: KindProse,
+		},
 
 		// T3 — near-duplicate of the seeded memory "user prefers tabs over spaces".
 		// The dedupe pass must fold this, not store it twice.
-		{Text: "Just to be clear about my editor setup: I really do prefer tabs to spaces.",
-			Kind: KindProse},
+		{
+			Text: "Just to be clear about my editor setup: I really do prefer tabs to spaces.",
+			Kind: KindProse,
+		},
 
 		// T4 — pure junk: a log dump. Nothing here is a memory.
-		{Text: "2024-01-15 10:22:01 ERROR failed to connect to 127.0.0.1:5432\n" +
-			"2024-01-15 10:22:02 ERROR retrying in 5s\n" +
-			"2024-01-15 10:22:07 ERROR retrying in 5s\n" +
-			"2024-01-15 10:22:12 ERROR gave up after 3 attempts",
-			Kind: KindProse},
+		{
+			Text: "2024-01-15 10:22:01 ERROR failed to connect to 127.0.0.1:5432\n" +
+				"2024-01-15 10:22:02 ERROR retrying in 5s\n" +
+				"2024-01-15 10:22:07 ERROR retrying in 5s\n" +
+				"2024-01-15 10:22:12 ERROR gave up after 3 attempts",
+			Kind: KindProse,
+		},
 
 		// T5 — reasoning block carrying a durable user fact. This is the signal
 		// that was thrown away before ReasoningContent was wired in.
-		{Text: "The user mentioned earlier they work late on weekdays and prefer " +
-			"short answers in the morning. Worth noting for tone.",
-			Kind: KindReasoning},
+		{
+			Text: "The user mentioned earlier they work late on weekdays and prefer " +
+				"short answers in the morning. Worth noting for tone.",
+			Kind: KindReasoning,
+		},
 
 		// T6 — a command with its output. Never a memory.
-		{Text: "go test ./internal/memstore/ -run TestInsert\n" +
-			"--- FAIL: TestInsert (0.01s)\n" +
-			"    store_test.go:88: expected 1 row, got 0",
-			Kind: KindProse},
+		{
+			Text: "go test ./internal/memstore/ -run TestInsert\n" +
+				"--- FAIL: TestInsert (0.01s)\n" +
+				"    store_test.go:88: expected 1 row, got 0",
+			Kind: KindProse,
+		},
 	}
 }
 

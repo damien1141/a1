@@ -30,7 +30,7 @@ func (f *fakeJevAsker) SystemOneWithOptions(
 	return f.resp, f.err
 }
 
-func scoreAnswer(score float64, confidence float64) jev.Answer {
+func scoreAnswer(score, confidence float64) jev.Answer {
 	return jev.Answer{
 		Type:       jev.AnswerScore,
 		Score:      score,

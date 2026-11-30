@@ -10,6 +10,61 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **Skills are three tools instead of one, so the catalog is no longer paid for on
+  every call.** `list_skills` returned name + triggers + routing for all 42 skills
+  (measured **2,462 tokens** per call — 40% of what every tool schema in the product
+  costs). It now returns names only, with `describe_skill` for the triggers and
+  `activate_skill` for the body. Measured after: **162 tokens**, and depth is paid
+  for only when asked for. `activate_skill` records the pick for the skill-stats
+  bandit, so unhelpful skills still sink.
+
+- **The web editor now covers every config setting.** Six settings round-tripped
+  through the payload but had no control, including the whole sub-agent routing
+  block (`agents.models.explore/review/worker` and the per-role candidate pools) —
+  the feature shipped and was unreachable from the UI. Also added: per-model
+  `description` (the text the role selector reads) and `api_keys` for rotation,
+  `permissions.sandbox` / `sandbox_network`, `tools.max_tool_calls`, and
+  `discord.gateway`. Four sections (memory, matrix, stoat, discord) had no
+  counterpart at all, so editing *any other* setting silently deleted them — the
+  fifth occurrence of that pattern in one pass, which is why it is now two tests
+  rather than attention.
+
+- **Sub-agent models are chosen per task.** `models[].description` records what a
+  model is good at; `agents.models.candidates.<role>` lists the models a role may
+  use. With two or more candidates the decision model picks for the task at hand,
+  reading each description. The static mapping stays as the fallback: a single
+  candidate makes no call at all, a name that is not a configured candidate is
+  rejected, and an indecisive or failed answer falls back silently. Toggleable at
+  runtime without editing config (`/agentsselector`, `POST /api/agents-selector`).
+
+- **Provider spend and balance, read from the provider.** A `usage:` section
+  (`provider: none | nano-gpt`, optional `api_key`, `refresh_sec`,
+  `monthly_budget_usd`) with a web panel, a TUI footer segment
+  (`$1.94 today · $128.22 left`), and an advisory `budget_warning` on sub-agent
+  spawns past 90% of a configured budget. Deliberately not computed locally:
+  refunds exist and local arithmetic has no concept of them, reasoning tokens are
+  billed but reported *outside* `totalTokens`, and cached reads are priced far
+  below input. Month-to-date reads the reported total, never a sum of per-model
+  buckets. It warns and never substitutes a cheaper model — a silent downgrade
+  would produce a worse answer and explain nothing. Rendered as a chip **beside
+  the context readout** in both surfaces — the TUI appends `· $128.22 left` to the
+  ctx label, the web footer does the same from `GET /api/usage/balance` — because
+  both answer "how much room is left". Balance only: daily spend was built, looked
+  at, and removed as a question nobody asked that took the width the context figure
+  needs.
+
+- **`A1_DEBUG_PROMPT=1` reports what a request costs** — system prompt, tool
+  schemas, history, and the total as a share of the window, plus a once-per-process
+  per-tool split. Fixed cost is invisible until it is a problem. Measured floor:
+  **8,201 tokens = 25% of a 32K window**, now held by two guards (floor under 28%,
+  no single schema above 20% of the tool budget).
+
+- **`cmd/jevbench` scores the decision-model call sites against labelled
+  fixtures** instead of waiting a week of live traffic. Ten dedupe pairs and ten
+  completion turns, each adversarial by design. Errors are reported in the two
+  directions separately because they are not equally bad — a wrong merge destroys a
+  stored fact, a wrong split only leaves a duplicate.
+
 - **SearXNG search backend (`search.searxng_url`).** The fetch tool gains a
   dependable general-web path: a self-hosted SearXNG instance answers its
   documented JSON API, aggregates the upstream engines server-side, and is
@@ -32,348 +87,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   stale vector — and the panel grew inline edit alongside forget.
   `DELETE /api/personas/avatar` resets an uploaded profile picture back to
   the emoji rendering, closing the one-way door uploads used to be.
-
-### Fixed
-
-- **Clicking a message block selected nothing, so Ctrl+Shift+C copied the wrong
-  one.** Blocks are laid out with a one-row spacing gap that belongs to no entry
-  by the list's own contract — and with one-row blocks that made every OTHER row
-  dead. A click landing there resolved to no entry, no selection was recorded,
-  and the copy chord fell back to the last block, which is indistinguishable
-  from the feature being broken. The list keeps its exact contract (its tests
-  pin that a spacing row belongs to no entry); the click is now forgiving by one
-  row, because a user aiming at a block should not have to hit its exact row.
-  Rows outside the content still select nothing.
-- **Ctrl+Shift+C never copied a block.** xui's `CtrlC()` returns true for ANY
-  `ModCtrl+c` — shift included — and the stop/quit handler ran before the copy
-  handler, so the chord was claimed by "cancel the turn" and a copied block
-  never happened. Worse, most terminals without the kitty keyboard protocol send
-  the same byte (`0x03`) for both chords, so the modifier never arrives at all.
-  Three fixes: the copy chord is now offered *before* the Ctrl+C handler; when
-  nothing is running, a plain Ctrl+C with a selection copies it (the fallback for
-  terminals that cannot distinguish them); and the copy handler reports
-  UNHANDLED when there is nothing to copy, so the fallback cannot eat a plain
-  Ctrl+C and make quitting impossible.
-
-- **Mouse clicks never reached the message blocks.** They were used only for
-  the wheel and drag-selection, so every block's own click handling — a bash
-  block's expand/collapse on its title, an agent block's tree toggle — was dead
-  in the TUI. Selecting a long bash command without being able to expand it is
-  half a feature. Clicks are now dispatched to the block under the cursor in the
-  block's own coordinates; the title toggles, the body stays a selection surface
-  so dragging text inside the output never collapses it.
-
-- **Two clipboard-image tests failed for anyone on a real desktop.** They
-  asserted the clipboard read reported `ErrUnavailable`, which holds only on a
-  bare CI runner — the actual reader shells out to `wl-paste` / `xclip` /
-  `pbpaste` and succeeds on any developer machine, so `make test` was red for
-  every user while green in CI. The read is now an injectable seam on the
-  composer: the tests pin `ErrUnavailable` explicitly and pass on both.
-
-- **The block-selection highlight was invisible on most themes.** It painted a
-  hardcoded dark green tuned for one palette; on any other it was a tint you
-  could not see, so a working selection looked like no selection at all. It now
-  uses the theme's own `SelectionBg` token.
-
-- **Up/Down history browsing cost one press per LINE, so a draft looked lost.**
-  The arrows walked the *recalled entry's* wrapped rows before stepping between
-  entries, so a three-line command in history took three Ups to leave and three
-  Downs to get back — the draft was not destroyed, just several presses away,
-  which reads as "my text is gone". While browsing, the arrows now step entry by
-  entry, one press each, and the draft returns on the first Down past the newest
-  entry. A multi-line *draft* still keeps ordinary caret motion: Up moves the
-  caret and only recalls history from the first visual row, so the readline
-  contract is intact in both directions.
-
-- **The TUI ignored persona defaults on startup and on switch.** `resolveModel`
-  returned the controller's boot-time model without ever consulting the active
-  persona, so a TUI started while a persona with its own model was already
-  active ran the startup model until the user re-picked that persona to remind
-  it. The persona's model now wins at every session open, and `SetPersona`
-  refreshes the controller's cached model so the composer label and the
-  footer's context-fill denominator describe the model actually in use. A
-  persona without an override keeps the previous behavior, and a resolver miss
-  (a stale model name) degrades to the startup model rather than bricking the
-  session.
-- **The first Ctrl+C quit the TUI during a slow first token.** The stop/quit
-  split existed and worked, but `IsBusy()` derived everything from the
-  transcript — and between submitting and the first streamed token the model is
-  thinking, nothing is streaming, and no tool is running, so the first press
-  took the quit branch. A submit-to-first-token bridge now covers that gap: one
-  tap cancels the turn, two within the window exit. The bridge retires as soon
-  as the transcript has something to report, so a later turn can still quit.
-- **A long bash command claimed most of the viewport.** Only output had a
-  collapse budget; a multi-line heredoc or a flag-heavy one-liner rendered in
-  full before a single line of its result appeared. Collapsed rows now bound
-  the command to two wrapped rows, keeping the HEAD (a command's identity is
-  its verb and first arguments) and disclosing the hidden count. Expanding
-  still reveals the whole thing, and the toggle affordance now appears when the
-  command alone is truncated — previously that state showed an arrow only if
-  the block also had output.
-
-- **Memory consolidation was instructed to emit invalid JSON, so it never
-  harvested.** `prompt/memory-consolidation.tmpl` is `go:embed`-ed raw and
-  never executed through `text/template`, yet it carried text/template
-  escaping: every JSON example showed doubled braces (`{{"ops":...}}`), which
-  `json.Unmarshal` rejects at the first `{`. The outlet logged a parse
-  failure on every turn and wrote nothing — memory looked wired up and
-  silently stayed empty. The template's examples are now single-braced, and a
-  test feeds the prompt's own JSON back through the real parser so the two
-  cannot drift again.
-- **Every "never ask" mode now actually drops the bash sandbox.** Three gaps,
-  fixed together under one predicate. (1) The gate side keyed suppression on
-  `Mode == yolo` alone, so `dangerously_allow_all` and `allow_all_session` —
-  which short-circuit every rule and never prompt — still reported
-  `Sandboxed()`. (2) The exec side (`bashtool`) read only the config mode, so
-  the same flagged runs compiled a real containment profile. (3) The executor
-  attached the live mode from `ModeOf`, which returns "" for the shapes that
-  promise the most: `a1 run --yolo` builds a bare `AllowAll`, and an armed
-  session override reports its inner gate's mode. The result was walls around
-  a door nobody was guarding. Now `Policy.Unrestricted()` is the single
-  predicate: `sandboxEnforcing` consults it, `bashtool.sandboxSuppressed`
-  consults it, and the executor marks the tool context `yolo` for any
-  `permission.Unrestricted` gate — so a switch made from the shift-tab cycle,
-  the web footer pill, the settings row, or a persona's permission override
-  reaches the exec side on the next tool call. Prompting modes keep their
-  containment exactly as before, pinned by control cases.
-
-- **`models[].headers`: per-model extra HTTP headers on every provider
-  request.** Gateways like nano-gpt route on headers, not keys — the
-  same `api_key` can fan out to different upstreams by
-  `X-Provider: munito`, and until now a1 had no way to say that. The
-  new `headers:` map on a model entry is stamped onto every request
-  that model makes (chat, compaction, all four routers: OpenAI,
-  OpenAI Responses, Anthropic, Gemini), applied after the client's own
-  defaults so a configured header can add — or, when a gateway demands
-  it, override a built-in like `Authorization` or `Anthropic-Version`.
-  The config editor grew the matching surface: an "Extra headers"
-  field on every model card with `[header] : [value]` rows, an
-  "Add header" button, and blank-name rows skipped on save. Header
-  names and values are trimmed at parse; the header-free wire stays
-  byte-identical to before. The editor save carries the file's
-  headers the way it carries api_keys, so a stale page cannot silently
-  strip them; an explicit empty map clears.
-
-### Changed
-
-- **The system prompt got its overthink block — execution and iteration
-  framed as the default bias, aimed at the flash-sized models that
-  deliberate instead of acting.** Smaller models read the gate
-  apparatus and decide every task deserves it: planning rounds before a
-  three-line fix, ceremony after a typo. The intro now leads with the
-  aphorism — "Don't overthink it. Execution and iteration based on
-  reason always beat trying to get it perfect on the first try" — and
-  the operational form a literal model can follow: make the sound first
-  move, read the real result, adjust; a cheap action that settles a
-  doubt beats another round of thinking about it; correct is reached in
-  verified passes, never in a perfect plan (the block licenses speed,
-  not sloppiness — verification rides inside the passes). The
-  trivial/hard split grew concrete examples on the trivial side ("a
-  focused edit, a small fix, a one-file change") because a bare
-  "trivial" reads as "everything is hard" to a literal model, and the
-  tie now goes to trivial: unsure which it is, treat it as trivial and
-  let the first result re-scope you. Placement is the load-bearing
-  choice — every engine (parent, sub-agents, the learning fork) builds
-  its system prompt from the one template, so the intro is the single
-  place the bias reaches every surface, and top-of-prompt is where
-  attention sits highest. The other prompts were reviewed and left
-  alone on purpose: the learning review, memory consolidation, and
-  compaction templates each already carry their own anti-drift guards
-  (grounded-only saves, the right to refuse, "Nothing to save."), the
-  sub-agent hints are role-tight and inherit the block through the
-  shared template, and the verify/contract/evidence system notes are
-  mechanical nudges tuned in their own recent passes. A prompt_test
-  guard pins the block and both intro changes so the wording cannot
-  silently decay.
-
-- **The tool layer got its clarity-and-tokens pass: phantom tool names
-  purged from the prompt, an uncomposable mode documented, schema
-  duplication trimmed, and the audit now sees the personal trio.** The
-  system prompt's Tools section told the model to reach for `grep`,
-  `ls`, `find`, and `judge` as if they were registered tools — they are
-  modes of `search`/`read`/`code`, and a literal model burned a round on
-  `tool 'grep' not found` before mapping the reference itself. The
-  section now names only tools that exist: `read` mode=ls for listings,
-  `search` for text/symbol/filename, `code` mode=judge for
-  classification, and `git` (not bash) for git work — pinned by a new
-  prompt test that fails if a phantom name ever returns. The `code`
-  tool's judge line pointed at "the judge tool's schema" for the
-  questions grammar, but judge is not a registered tool — the mode was
-  uncomposable without the grammar it referenced; the description now
-  inlines it (questions as a JSON object of name→{type: noul/choice/
-  score, criteria}, then state or files) at +85 tokens, the honest price
-  of a mode that works. The trims: bash and search schemas no longer
-  repeat what their tool descriptions and enums already carry (mode
-  semantics, glob syntax — −70 tokens together), and fetch's `body`
-  param gained the description it never had. cmd/toolaudit now prices
-  the personal trio and session_search too (stub deps, definitions
-  only), so the audit's number reflects a personal-enabled session —
-  7193 tokens across 25 tools — with the memory/agent/schedule/
-  contract/budget sets documented as excluded (their constructors need
-  live machinery); its differential oracle mirrors the extension. Net on
-  the default set: +25 tokens for two broken references fixed, three
-  schemas tightened, one gap filled.
-
-- **Anthropic requests now send the cache-TTL beta header their markers
-  require.** The client pins `cache_control {type: ephemeral, ttl: "1h"}`
-  on the system block, the request tail, and the last tool — but never
-  sent `anthropic-beta: extended-cache-ttl-2025-04-11`, the header that
-  gates the ttl field: native Anthropic rejects a request carrying the
-  field without it, and Anthropic-compatible gateways (nano-gpt among
-  them) document the same pair. The header is now sent exactly when a
-  marker actually carries a TTL: a structural walk (`cacheTTL()` over
-  system blocks, message content blocks, and tools) decides, so a future
-  marker placed anywhere turns the header on by existing, and a TTL-free
-  request — compact's one-shot, or a plain 5m ephemeral — stays
-  byte-identical to the pre-header era. Pinned three ways: the walk unit
-  test (every marker site, the plain-ephemeral negative), a streaming
-  positive through a capturing httptest server, and compact's negative.
-  doc/models.md's prompt-cache scope section carries the ruling.
-
-- **The file browser's pane now opens and closes as a guided reveal —
-  the abrupt unmount is gone.** The pane used to mount with a vertical
-  rise that fought its horizontal split (the chat column snapped narrow
-  the same frame) and to close by simply vanishing: `filesOpen &&` meant
-  unmount, and no element can animate an exit it never gets to run. The
-  pane is keep-alive now — mounted from app load with `open` as a pure
-  class flip, the session drawer's architecture — and one `.file-pane`
-  transition (the drawer's ease-out-quint settle, 280ms) drives both
-  viewports: at `lg` the reveal is a WIDTH animation, the pane growing
-  from the screen's right edge while the chat reflows around it, with
-  the inner column fixed-width and right-anchored inside the clipping
-  shell so the content is uncovered by the sweeping edge and no glyph
-  ever re-wraps mid-flight; below `lg` the full-screen sheet slides from
-  the right, the way drawers slide. Keep-alive settles two behaviors as
-  rulings rather than accidents: reopening returns to the folder (and
-  file, and edit draft) the pane was left in — a pane you tuck away, not
-  a screen you reboot — and the composer's files toggle, which never
-  carried the close button's dirty guard, can no longer silently drop a
-  draft, because closing no longer destroys anything. While closed the
-  shell carries `inert` (out of the tab order and the accessibility
-  tree) and the listing fetch is gated on `open`, so a pane nobody opens
-  costs nothing; `prefers-reduced-motion` collapses the reveal to a
-  frame under the existing global rule.
-
-- **Weather and time/date became fetch subtools — ambient context is now
-  empty by default.** Both used to ride the runtime-context rider: a fresh
-  clock stamp on every turn and, when configured, a weekly Open-Meteo
-  forecast, persisted into history where they stayed at cache-read price
-  forever — and the forecast needed `weather:` config (enabled + latitude +
-  longitude) nobody wanted to maintain. Both are fetch engines now, first
-  in the router's priority order: `"what time is it"` answers from the
-  local clock with zero network (weekday spelled out, ISO week, zone named,
-  UTC companion line when the offset is non-zero; `"time in Tokyo"`
-  geocodes the place through Open-Meteo's free keyless geocoder and answers
-  in its zone, degrading to the local answer rather than erroring), and
-  `"weather"` / `"weather in Reykjavik"` geocodes the named place — or
-  auto-locates via IP geolocation (ipwho.is with an ipapi.co fallback) when
-  the query names none, so it works with no configuration at all — then
-  renders the same compact 7-day forecast block the rider used to inject,
-  TTL-cached 30 minutes per place with stale-degrade on refetch failure.
-  Predicates are deliberately tight because a matching engine always
-  answers and the router never falls through past it: the time shapes are
-  end-anchored or question-headed (`"what time is it"`, `"today's date"`;
-  `"what is the time complexity of quicksort"` and `"compile time in go"`
-  correctly do not match), and the weather engine carries a dev-signal
-  veto so `"open-meteo api docs"` routes to the docs, not the forecast.
-  Consequences, in order: the rider is now only the change-gated memory
-  bundle and delivered job notices, and a turn with neither appends no
-  rider at all (an empty user message would cost a cache-write round for
-  zero content); `internal/weather` and the `weather:` config block, its
-  config-editor panel, and the `WithWeather` plumbing through session,
-  controller, and webserver are gone (yaml parsing is non-strict, so an
-  old `weather:` block in config.yaml is simply ignored, and the next
-  full-document editor save drops it); and the system prompt + the fetch
-  tool description now tell the model no clock is injected and to fetch
-  one before date-, time-, or weather-sensitive work. Pinned by engine
-  tests (predicates, place extraction, geocode + forecast + IP fixtures
-  against httptest servers, cache behavior, stale-degrade, truncated-array
-  rendering), updated rider tests (empty-rider skip, change-gate), and the
-  cache-stability contract, which now asserts the clock appears in NO
-  request message and the cross-turn delta is exactly final assistant +
-  new prompt.
-
-- **/context shows the prompt-cache read/write split live.** The breakdown
-  ends with a provider-reported section — `last request` (the live number)
-  and `session` (every reported request summed) — each rendering
-  `read · write · fresh` with the hit-rate percentage, so watching the
-  cache work no longer means digging through the Anthropic console. The
-  buckets come from the usage that rides assistant messages and are
-  disjoint by construction (`llm.Usage` splits providers that fold cache
-  into prompt_tokens back apart), so read+write+fresh is the whole prompt
-  and the percentage is what caching actually answered. The section only
-  appears once some request has reported a cache bucket: providers without
-  prompt caching keep /context estimate-only instead of printing a
-  permanent misleading `0% hit`. The category table above it is unchanged
-  and still labelled as the byte-ratio estimate it is — the new section is
-  explicitly marked `provider-reported, exact` so the two claims cannot be
-  conflated. Pinned by tests for the hit-rate math, the last-is-newest
-  selection, and the absence case.
-
-- **The executor refuses tool calls that arrive with no arguments.** Long
-  sessions occasionally put a literally empty argument object on the wire —
-  a `read {}` that executes, fails the tool's own "path is required" guard,
-  and renders as a `✗ {} ▼` row naming nothing. The empty call comes from
-  the model side (a model at the edge of a huge or just-compacted context,
-  or a gateway collapsing arguments it could not parse) — every
-  harness-internal path was verified to preserve arguments verbatim — but
-  the harness answered it badly: a round was burned to rediscover the bare
-  tool error, and that error gave the model nothing to correct against, so
-  a model that believes it sent the arguments retries identically and the
-  error rows accumulate. A guard in the executor now refuses the call
-  before permission and execution whenever the arguments are blank, null,
-  or `{}` and the tool declares required parameters; the refusal names
-  every required parameter and shows the shape to re-issue ("tool 'read'
-  was called with empty arguments ({}) and was not executed — it requires
-  \"path\". Re-issue the call with its arguments as one JSON object, e.g.
-  {\"path\": <value>}"), and the raw arguments land in the debuglog so the
-  next report carries wire evidence. Non-empty arguments always pass:
-  mode-dispatched tools accept shapes their schema cannot express (`read`
-  with `mode=ls` lists the cwd with no path), and a non-object argument
-  stays the tool's own parse error to report in its own voice. `ls`
-  stopped declaring `path` required alongside this: an empty path
-  resolves to the cwd, and a schema the implementation disproves is
-  exactly what the new guard would have tripped on. Pinned by executor
-  tests (empty object, blank, and null refused without running; a
-  non-empty object and a nothing-required tool pass through; every
-  required parameter named in the refusal) and an ls test holding both
-  halves of that schema honesty.
-
-- **Yolo mode turns the bash sandbox off.** Containment exists to
-  substitute for human approval, and yolo withdraws approval wholesale —
-  walls standing in for prompts nobody is sending just get in the way
-  (writes outside the workspace an inspection workflow needs,
-  no_new_privs on the child, network egress cut). Three pieces had to
-  agree, or one of them would lie about walls the others never raised:
-  - **The gate stops claiming containment.** `sandboxEnforcing` returns
-    false for a yolo policy, so checkBash's containment branch never
-    answers with a "sandboxed: writes confined" note on a run that
-    executes untcontained. The decision is unchanged — yolo folded the
-    would-be Ask to Allow anyway — what changes is the gate no longer
-    misreports the mechanism. Switching out of yolo re-arms containment
-    immediately (every mode switch rebuilds the gate).
-  - **The bash tool compiles no profile** for foreground and background
-    shells alike; without the background half, a detached command
-    launched from a yolo turn would have been the one place the sandbox
-    kept enforcing.
-  - **The live mode reaches the tool.** The executor attaches the session
-    gate's mode to the tool context (`tooldef.WithPermissionMode`, a
-    string on purpose — tooldef sits below permission in the import
-    graph), so a shift-tab cycle or a web dropdown flip is honored
-    mid-session without a config rewrite; the config file's
-    `permissions.mode` stays the fallback for engine-less invocations.
-
-  What still fires in yolo is the regex deny list (sudo, rm -rf,
-  curl|sh) — yolo is deliberately a mode rather than an allow-all flag,
-  and the deny rules live in the gate, not the sandbox. The web mode
-  switcher's yolo line now says so ("no prompts, no bash sandbox —
-  dangerous, denied tools stay denied"), and the persona editor's mode
-  picker matches. Pinned by tests on both sides of the agreement:
-  `sandboxEnforcing`/checkBash notes in permission, profile suppression
-  (context mode, config mode, interactive still compiles, off stays off)
-  in bashtool.
-
-### Added
 
 - **The Discord bridge — `a1 discord`, the third chat surface.** One
   Discord channel bridged onto one a1 session, on the rulings the
@@ -1064,7 +777,566 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
     confidence N.NN]` provenance. `jev:` ids are ValidCheckID-legal, so
     contracts can declare them as done-criteria.
 
+- **Tool rows can start expanded — and do by default.** A new
+  `ui.auto_expand_tool_output` config key (editable in the web config editor
+  under "Terminal UI") opens every tool row by default, so file diffs and
+  command output are visible without pressing Enter. The key defaults to **on**,
+  so a config that never mentions it expands anyway; set
+  `auto_expand_tool_output: false` to opt out. Collapsing a row still sticks for
+  the rest of the session — the user's toggle always beats the config default.
+
+- **The TUI now names what is happening.** The composer status slot used to say
+  only "Calling tools…" while a tool ran. It now names the running tool and its
+  target while a single call is in flight (`Running edit (internal/permission/gate.go)…`),
+  falls back to a count when several run concurrently, and still ignores
+  user-initiated `!cmd` runs. Read-only and other tool rows also report how much
+  came back (`✓ grep EvaluateProspective (2 lines)`), so a finished row states its
+  outcome without expanding.
+
+- **File edits and reads render as cards.** `write` / `edit` tool rows render as
+  a Claude-Code-style card — `✓ internal/path.go +12 -3` on the header, with the
+  unified diff body carrying old/new line numbers, `+`/`-` colored against the
+  theme's success / destructive roles, and a dim separator between hunks.
+  `read` / `grep` rows use the same card shape with a line-number gutter instead
+  of a diff: `✓ read haiku.txt (3 lines)`, `✓ grep "cursor" in . (1 lines)`.
+  Added and removed lines are counted from the diff itself, so the edit stat is
+  never a guess; a failed edit shows its error immediately instead of hiding
+  behind the expand arrow.
+
+- **Sub-agent branches fork from the parent trajectory.** `agent_spawn` now
+  seeds the child gate from the parent's live label and shares its effect log
+  (`L0c := Lp`), instead of building a fresh gate from scratch. A child can no
+  longer start from an unconstrained top label, which was a laundering path for
+  data the parent had already ingested. Child acceptances and rulings stay
+  scope-bound, so they never cross the fork boundary.
+
+- **Curated skill library:** 41 pre-built skills ship embedded and install to
+  `~/.a1/skills/` on first run. Each is a `SKILL.md` with YAML frontmatter, a
+  structured operating loop, and a `references/` directory. The harness loads
+  them into the system prompt and routes by keyword trigger. Covers keel skills
+  (`rigorous-coding`, `agent-orchestration`, `spec-driven-development`,
+  `debugging-wizard`), language skills (Go, Rust, Python, TypeScript, C++, .NET,
+  Swift, JVM, PHP, Ruby, Lua), framework skills (React, Astro, Vue, Angular,
+  HTMX, Alpine), and domain skills (system architecture, API design, cloud-native,
+  SRE, data engineering, LLM engineering, testing, code review).
+- **Skill routing guide** in the system prompt: keel → domain → language →
+  framework loading order, with rules for multi-skill stacking.
+
+- **Skills route on their trigger keywords instead of their prose.** Every
+  shipped skill has always carried a `metadata.triggers` list in its frontmatter,
+  and the system prompt's routing section told the model to match against it —
+  but the parser skipped the nested `metadata:` map, so the catalog shipped the
+  full `description` instead and the prompt contradicted the data it was handing
+  the model. The parser now reads `metadata.triggers` (quoted list, block scalar,
+  or comma list) and the catalog renders it.
+
+  The catalog shrink is the point: **~4,800 → ~2,350 tokens of every turn**, with
+  no skill lost and routing *more* accurate, because a keyword list is faster to
+  match than a sentence. The system prompt as a whole drops ~12.5k → ~10.1k
+  tokens per turn. The `**Location:**` line is gone too — the model can derive
+  `~/.a1/skills/<name>/SKILL.md` from the name, and it cost ~1,000 tokens to
+  print 41 paths. A third-party skill with no triggers falls back to its
+  description, so it is never silently invisible.
+
+- **Read and bash rows are collapsed by default.** A `read` / `grep` row now
+  renders as a one-line summary — `✓ read internal/permission/gate.go (3 lines)`
+  — instead of a card of file content, and a `bash` row keeps a tail preview
+  instead of expanding to the full retained log:
+
+  ```
+  $ go test ./... ▶
+    === RUN   TestHandler193
+    --- PASS: TestHandler193 (0.01s)
+    … +392 more lines
+  ```
+
+  The preview is capped at the last 8 output lines with a dim
+  `… +N more lines` trailer, measured on wrapped rows so one 400-column log line
+  cannot blow the budget. File edits still open automatically — a diff is the
+  one thing that must not be missed — and a user's own expand/collapse choice on
+  any row still wins for the rest of the session.
+
+
+### Changed
+
+- **The system prompt got its overthink block — execution and iteration
+  framed as the default bias, aimed at the flash-sized models that
+  deliberate instead of acting.** Smaller models read the gate
+  apparatus and decide every task deserves it: planning rounds before a
+  three-line fix, ceremony after a typo. The intro now leads with the
+  aphorism — "Don't overthink it. Execution and iteration based on
+  reason always beat trying to get it perfect on the first try" — and
+  the operational form a literal model can follow: make the sound first
+  move, read the real result, adjust; a cheap action that settles a
+  doubt beats another round of thinking about it; correct is reached in
+  verified passes, never in a perfect plan (the block licenses speed,
+  not sloppiness — verification rides inside the passes). The
+  trivial/hard split grew concrete examples on the trivial side ("a
+  focused edit, a small fix, a one-file change") because a bare
+  "trivial" reads as "everything is hard" to a literal model, and the
+  tie now goes to trivial: unsure which it is, treat it as trivial and
+  let the first result re-scope you. Placement is the load-bearing
+  choice — every engine (parent, sub-agents, the learning fork) builds
+  its system prompt from the one template, so the intro is the single
+  place the bias reaches every surface, and top-of-prompt is where
+  attention sits highest. The other prompts were reviewed and left
+  alone on purpose: the learning review, memory consolidation, and
+  compaction templates each already carry their own anti-drift guards
+  (grounded-only saves, the right to refuse, "Nothing to save."), the
+  sub-agent hints are role-tight and inherit the block through the
+  shared template, and the verify/contract/evidence system notes are
+  mechanical nudges tuned in their own recent passes. A prompt_test
+  guard pins the block and both intro changes so the wording cannot
+  silently decay.
+
+- **The tool layer got its clarity-and-tokens pass: phantom tool names
+  purged from the prompt, an uncomposable mode documented, schema
+  duplication trimmed, and the audit now sees the personal trio.** The
+  system prompt's Tools section told the model to reach for `grep`,
+  `ls`, `find`, and `judge` as if they were registered tools — they are
+  modes of `search`/`read`/`code`, and a literal model burned a round on
+  `tool 'grep' not found` before mapping the reference itself. The
+  section now names only tools that exist: `read` mode=ls for listings,
+  `search` for text/symbol/filename, `code` mode=judge for
+  classification, and `git` (not bash) for git work — pinned by a new
+  prompt test that fails if a phantom name ever returns. The `code`
+  tool's judge line pointed at "the judge tool's schema" for the
+  questions grammar, but judge is not a registered tool — the mode was
+  uncomposable without the grammar it referenced; the description now
+  inlines it (questions as a JSON object of name→{type: noul/choice/
+  score, criteria}, then state or files) at +85 tokens, the honest price
+  of a mode that works. The trims: bash and search schemas no longer
+  repeat what their tool descriptions and enums already carry (mode
+  semantics, glob syntax — −70 tokens together), and fetch's `body`
+  param gained the description it never had. cmd/toolaudit now prices
+  the personal trio and session_search too (stub deps, definitions
+  only), so the audit's number reflects a personal-enabled session —
+  7193 tokens across 25 tools — with the memory/agent/schedule/
+  contract/budget sets documented as excluded (their constructors need
+  live machinery); its differential oracle mirrors the extension. Net on
+  the default set: +25 tokens for two broken references fixed, three
+  schemas tightened, one gap filled.
+
+- **Anthropic requests now send the cache-TTL beta header their markers
+  require.** The client pins `cache_control {type: ephemeral, ttl: "1h"}`
+  on the system block, the request tail, and the last tool — but never
+  sent `anthropic-beta: extended-cache-ttl-2025-04-11`, the header that
+  gates the ttl field: native Anthropic rejects a request carrying the
+  field without it, and Anthropic-compatible gateways (nano-gpt among
+  them) document the same pair. The header is now sent exactly when a
+  marker actually carries a TTL: a structural walk (`cacheTTL()` over
+  system blocks, message content blocks, and tools) decides, so a future
+  marker placed anywhere turns the header on by existing, and a TTL-free
+  request — compact's one-shot, or a plain 5m ephemeral — stays
+  byte-identical to the pre-header era. Pinned three ways: the walk unit
+  test (every marker site, the plain-ephemeral negative), a streaming
+  positive through a capturing httptest server, and compact's negative.
+  doc/models.md's prompt-cache scope section carries the ruling.
+
+- **The file browser's pane now opens and closes as a guided reveal —
+  the abrupt unmount is gone.** The pane used to mount with a vertical
+  rise that fought its horizontal split (the chat column snapped narrow
+  the same frame) and to close by simply vanishing: `filesOpen &&` meant
+  unmount, and no element can animate an exit it never gets to run. The
+  pane is keep-alive now — mounted from app load with `open` as a pure
+  class flip, the session drawer's architecture — and one `.file-pane`
+  transition (the drawer's ease-out-quint settle, 280ms) drives both
+  viewports: at `lg` the reveal is a WIDTH animation, the pane growing
+  from the screen's right edge while the chat reflows around it, with
+  the inner column fixed-width and right-anchored inside the clipping
+  shell so the content is uncovered by the sweeping edge and no glyph
+  ever re-wraps mid-flight; below `lg` the full-screen sheet slides from
+  the right, the way drawers slide. Keep-alive settles two behaviors as
+  rulings rather than accidents: reopening returns to the folder (and
+  file, and edit draft) the pane was left in — a pane you tuck away, not
+  a screen you reboot — and the composer's files toggle, which never
+  carried the close button's dirty guard, can no longer silently drop a
+  draft, because closing no longer destroys anything. While closed the
+  shell carries `inert` (out of the tab order and the accessibility
+  tree) and the listing fetch is gated on `open`, so a pane nobody opens
+  costs nothing; `prefers-reduced-motion` collapses the reveal to a
+  frame under the existing global rule.
+
+- **Weather and time/date became fetch subtools — ambient context is now
+  empty by default.** Both used to ride the runtime-context rider: a fresh
+  clock stamp on every turn and, when configured, a weekly Open-Meteo
+  forecast, persisted into history where they stayed at cache-read price
+  forever — and the forecast needed `weather:` config (enabled + latitude +
+  longitude) nobody wanted to maintain. Both are fetch engines now, first
+  in the router's priority order: `"what time is it"` answers from the
+  local clock with zero network (weekday spelled out, ISO week, zone named,
+  UTC companion line when the offset is non-zero; `"time in Tokyo"`
+  geocodes the place through Open-Meteo's free keyless geocoder and answers
+  in its zone, degrading to the local answer rather than erroring), and
+  `"weather"` / `"weather in Reykjavik"` geocodes the named place — or
+  auto-locates via IP geolocation (ipwho.is with an ipapi.co fallback) when
+  the query names none, so it works with no configuration at all — then
+  renders the same compact 7-day forecast block the rider used to inject,
+  TTL-cached 30 minutes per place with stale-degrade on refetch failure.
+  Predicates are deliberately tight because a matching engine always
+  answers and the router never falls through past it: the time shapes are
+  end-anchored or question-headed (`"what time is it"`, `"today's date"`;
+  `"what is the time complexity of quicksort"` and `"compile time in go"`
+  correctly do not match), and the weather engine carries a dev-signal
+  veto so `"open-meteo api docs"` routes to the docs, not the forecast.
+  Consequences, in order: the rider is now only the change-gated memory
+  bundle and delivered job notices, and a turn with neither appends no
+  rider at all (an empty user message would cost a cache-write round for
+  zero content); `internal/weather` and the `weather:` config block, its
+  config-editor panel, and the `WithWeather` plumbing through session,
+  controller, and webserver are gone (yaml parsing is non-strict, so an
+  old `weather:` block in config.yaml is simply ignored, and the next
+  full-document editor save drops it); and the system prompt + the fetch
+  tool description now tell the model no clock is injected and to fetch
+  one before date-, time-, or weather-sensitive work. Pinned by engine
+  tests (predicates, place extraction, geocode + forecast + IP fixtures
+  against httptest servers, cache behavior, stale-degrade, truncated-array
+  rendering), updated rider tests (empty-rider skip, change-gate), and the
+  cache-stability contract, which now asserts the clock appears in NO
+  request message and the cross-turn delta is exactly final assistant +
+  new prompt.
+
+- **/context shows the prompt-cache read/write split live.** The breakdown
+  ends with a provider-reported section — `last request` (the live number)
+  and `session` (every reported request summed) — each rendering
+  `read · write · fresh` with the hit-rate percentage, so watching the
+  cache work no longer means digging through the Anthropic console. The
+  buckets come from the usage that rides assistant messages and are
+  disjoint by construction (`llm.Usage` splits providers that fold cache
+  into prompt_tokens back apart), so read+write+fresh is the whole prompt
+  and the percentage is what caching actually answered. The section only
+  appears once some request has reported a cache bucket: providers without
+  prompt caching keep /context estimate-only instead of printing a
+  permanent misleading `0% hit`. The category table above it is unchanged
+  and still labelled as the byte-ratio estimate it is — the new section is
+  explicitly marked `provider-reported, exact` so the two claims cannot be
+  conflated. Pinned by tests for the hit-rate math, the last-is-newest
+  selection, and the absence case.
+
+- **The executor refuses tool calls that arrive with no arguments.** Long
+  sessions occasionally put a literally empty argument object on the wire —
+  a `read {}` that executes, fails the tool's own "path is required" guard,
+  and renders as a `✗ {} ▼` row naming nothing. The empty call comes from
+  the model side (a model at the edge of a huge or just-compacted context,
+  or a gateway collapsing arguments it could not parse) — every
+  harness-internal path was verified to preserve arguments verbatim — but
+  the harness answered it badly: a round was burned to rediscover the bare
+  tool error, and that error gave the model nothing to correct against, so
+  a model that believes it sent the arguments retries identically and the
+  error rows accumulate. A guard in the executor now refuses the call
+  before permission and execution whenever the arguments are blank, null,
+  or `{}` and the tool declares required parameters; the refusal names
+  every required parameter and shows the shape to re-issue ("tool 'read'
+  was called with empty arguments ({}) and was not executed — it requires
+  \"path\". Re-issue the call with its arguments as one JSON object, e.g.
+  {\"path\": <value>}"), and the raw arguments land in the debuglog so the
+  next report carries wire evidence. Non-empty arguments always pass:
+  mode-dispatched tools accept shapes their schema cannot express (`read`
+  with `mode=ls` lists the cwd with no path), and a non-object argument
+  stays the tool's own parse error to report in its own voice. `ls`
+  stopped declaring `path` required alongside this: an empty path
+  resolves to the cwd, and a schema the implementation disproves is
+  exactly what the new guard would have tripped on. Pinned by executor
+  tests (empty object, blank, and null refused without running; a
+  non-empty object and a nothing-required tool pass through; every
+  required parameter named in the refusal) and an ls test holding both
+  halves of that schema honesty.
+
+- **Yolo mode turns the bash sandbox off.** Containment exists to
+  substitute for human approval, and yolo withdraws approval wholesale —
+  walls standing in for prompts nobody is sending just get in the way
+  (writes outside the workspace an inspection workflow needs,
+  no_new_privs on the child, network egress cut). Three pieces had to
+  agree, or one of them would lie about walls the others never raised:
+  - **The gate stops claiming containment.** `sandboxEnforcing` returns
+    false for a yolo policy, so checkBash's containment branch never
+    answers with a "sandboxed: writes confined" note on a run that
+    executes untcontained. The decision is unchanged — yolo folded the
+    would-be Ask to Allow anyway — what changes is the gate no longer
+    misreports the mechanism. Switching out of yolo re-arms containment
+    immediately (every mode switch rebuilds the gate).
+  - **The bash tool compiles no profile** for foreground and background
+    shells alike; without the background half, a detached command
+    launched from a yolo turn would have been the one place the sandbox
+    kept enforcing.
+  - **The live mode reaches the tool.** The executor attaches the session
+    gate's mode to the tool context (`tooldef.WithPermissionMode`, a
+    string on purpose — tooldef sits below permission in the import
+    graph), so a shift-tab cycle or a web dropdown flip is honored
+    mid-session without a config rewrite; the config file's
+    `permissions.mode` stays the fallback for engine-less invocations.
+
+  What still fires in yolo is the regex deny list (sudo, rm -rf,
+  curl|sh) — yolo is deliberately a mode rather than an allow-all flag,
+  and the deny rules live in the gate, not the sandbox. The web mode
+  switcher's yolo line now says so ("no prompts, no bash sandbox —
+  dangerous, denied tools stay denied"), and the persona editor's mode
+  picker matches. Pinned by tests on both sides of the agreement:
+  `sandboxEnforcing`/checkBash notes in permission, profile suppression
+  (context mode, config mode, interactive still compiles, off stays off)
+  in bashtool.
+
+- **Web chat no longer depends on htmx.** The sidebar fragment swap, the prompt
+  and permission round-trips, and mode switching all go through `fetch` now.
+  htmx's `ajax()` resolves to `undefined` with `swap:"none"` and to an XHR
+  otherwise, so it could never return a parsed JSON body — which is why the
+  stop button used to 404 and lock the composer until the turn ran to
+  completion. htmx is no longer loaded from a CDN, and the live stream was
+  already a hand-rolled `EventSource`.
+
+- **Current date and time in every turn's context.** Each LLM request now leads
+  with a system message carrying the full date, weekday, clock time, ISO week,
+  and timezone zone (e.g. `Friday, 9 October 2026 (20:56:43), 2026-10-09 (ISO
+  week 2026-W41, zone CDT)`). The stamp is regenerated per turn, so long-running
+  sessions no longer drift from the wall clock, and relative phrasing
+  ("yesterday", "next sprint") resolves against a real date instead of the
+  model's training cutoff. Applies to the TUI, `a1 run`, and sub-agents.
+
+- **Compaction has three modes and the decision model is the default.**
+  `compaction.mode: jev | llm | off`. The LLM summarizer is untouched — it *is* the
+  `llm` mode. `jev` replaces the summary with a per-chunk keep/omit decision, so
+  compaction stops paying twice (an LLM call to write prose, then context tokens
+  for that prose). Safety rules run **before** the model is asked, so no verdict
+  can override them: user and system messages are never omission candidates, and an
+  uncertain answer keeps the chunk. Falls back `jev` → `llm`, **never** → `off`: a
+  config gap must not become a session that silently overflows.
+
+- **Auto-learning is opt-in, and the decision model can skip pointless reviews.**
+  It was gated only on "a skills directory is configured", so configuring a
+  directory for *reading* was treated as consent to write into it. A `learning:`
+  section now exists (`enabled`, nil ⇒ off; plus per-substrate overrides and
+  `interval_turns`), with a web panel. Each fire is additionally gated by a
+  question over a clipped turn summary, so a confident "no" skips the review.
+
+- **`edit` no longer dead-ends, and `search` covers two everyday queries.** A
+  failed edit used to answer "old_string not found", whose only recovery was a
+  shell heredoc — so one wrong space became a 700-character Python script in the
+  transcript. A miss now names the closest lines, an ambiguous match lists each
+  occurrence, and two new hatches remove most of the need: `start_line`/`end_line`
+  to replace a known range, and `fuzzy` to match ignoring leading whitespace while
+  **keeping the file's own indentation**. `search` gained `exclude` ("where is X,
+  but not in tests") and `count` (per-file numbers instead of lines).
+
+- **Tool output is capped for the model, with `readable` tools exempt.** A `read`
+  result is the content the model asked for; truncating it is a wrong answer plus a
+  second read. Output-producing tools (`bash`, `fetch`, `search`) keep their tail
+  behind a marker naming the line count and how to get more.
+
+- **Memory merges no longer concatenate.** `Merge` was purely additive, so "deploy
+  target is staging" plus "deploy target is production" produced a note claiming
+  both. A correction now replaces. The detection is deliberately narrow — same
+  subject, identical prefix, different final token — because a wider rule swallowed
+  additive facts, and losing information is worse than carrying a stale value.
+
+
 ### Fixed
+
+- **`a1 eval history` reads back the golden set.** `eval_runs` had a writer and no
+  reader, so the suite was effectively write-only — and because a free-tier key cuts
+  a 20-task sweep short, the interesting question is where the *union* of several
+  runs stands, not what the last invocation printed. `a1 eval history [--variant X]
+  [--json]` reports the latest result per task, so `--only` chunks compose into one
+  number. Rounds-to-green averages over green tasks only (a failure contributes 0
+  and would understate the passing ones), and a history mixing models is flagged
+  rather than silently aggregated.
+
+- **`a1 eval golden` can pace itself and retry rate limits.** A 20-task suite is
+  20 conversations back to back, and a free tier returns `429` about two-thirds of
+  the way through — the first real run stopped at 13 of 20. `--pace SECONDS` spaces
+  the tasks and `--retry-delay SECONDS` re-attempts one that was throttled (capped at
+  3, and matching only 429 / rate-limit phrasings so a compile failure is never
+  retried out of sight). Pacing buys headroom but does not make a free key finish 20
+  tasks; batching with `--only` does.
+
+- **Decision-model confidence floors live in one place.** Four gates had been
+  silently dead from the same mistake: the wire sends a bare probability with no
+  `confidence` field, so `Certainty()` falls back to `max(p, 1-p)`, and a floor
+  written as though confidence were 1.0-scaled discarded every verdict. All six
+  sites now name a shared constant (`FloorStandard` 0.55, `FloorLenient` 0.30,
+  `FloorConservative` 0.70) instead of a literal at the call site, with the
+  measured range documented beside each. Learning admission deliberately uses the
+  strictest tier: it *skips* work, so a wrong skip loses a durable lesson while a
+  wrong review only costs a fork.
+
+- **New `multi_edit` tool: refactors land atomically, or not at all.** Chaining
+  several `edit` calls already worked — the executor runs a turn's calls in order —
+  but it was not atomic: when the fourth of five failed to match, the first three
+  stayed applied and the tree was left half-rewritten. `multi_edit` resolves every
+  edit against in-memory content first and touches disk only if all of them
+  succeed, with the error naming which edit failed and why. Successive edits to one
+  file compose in order, and it takes the same fields as `edit` (old_str/new_str,
+  start_line/end_line, fuzzy) rather than duplicating the matching rules.
+
+- **New `diagnostics` tool: the harness now asks the compiler, not just reads
+  text.** Every other tool treated code as strings; a model that broke a signature
+  learned about it turns later, from a failing test, if at all. `diagnostics`
+  runs `go vet` (default) or `go build` over a path or the whole module and returns
+  `file:line:col` problems in one round trip — judgment-free feedback that composes
+  with the contract gate. It shells out to the Go toolchain rather than gopls, so
+  there is no extra binary to install or version-match; an LSP backend can replace
+  the command layer later without changing the tool's contract.
+
+- **`a1 eval golden` reported zero tokens for every task.** The golden set ran
+  and scored correctly, but `tokens` was always 0 while the session files held real
+  counts (~10.8k each). `llm.Message.Usage` is `json:"-"` — a live-only field, so a
+  session written to disk and read back has a zero struct there — and the counts
+  ride `SessionMessageEntry.Usage` instead. The scorer read the wrong one. Verified
+  end-to-end at 10,860 tokens on a re-run.
+
+- **CI is green again.** 116 files were unformatted (gofmt, and 83 more under the
+  project's actual formatter set — gofumpt + goimports + golines), which failed the
+  lint job on every run. The nightly `golden` workflow had failed three nights
+  running with `ripgrep (rg) not found in PATH`: `searchtool` shells out to it, and
+  neither workflow installed it. Both now do.
+
+- **Forgetting a memory returned HTTP 500, so memories could not be deleted from
+  the UI.** A persona store runs on the vault's SQLite handle, which sets
+  `foreign_keys=1`, and `rehearsals.memory_id` carries `REFERENCES memories(id)`.
+  `Forget` deleted the parent row first, so every delete violated the constraint.
+  Children now go first. Pinned by `TestForget_WorksWithForeignKeysOn`, which opens
+  a handle with foreign keys ON — the configuration the plain path never exercises.
+  `OpenIn` also rejects a namespace containing anything outside `[A-Za-z0-9_]`,
+  because the namespace is spliced into table names and a `-` surfaced as
+  `near "-": syntax error` on the first query.
+
+- **The activity heatmap reported 1.8 billion tokens.** `usage.total_tokens` on a
+  message is the size of the *context that produced it*, not what that message
+  cost — so a 20-turn session repeats ~9k on every turn, and summing attributed
+  ~180k to a conversation that peaked at 9k. Measured against a real vault the
+  figure was **274x** the honest one. Both the SQL rollup and the naive scan now
+  report the **peak context reached per session**, credited to the day that peak
+  landed on. The grid spans the full card again: week columns are fluid (they share
+  the row instead of a fixed 12px lattice that left a third of the card empty),
+  keeping the 53-week window, and cells are `aspect-square` so the column width
+  decides the row height — perfect squares at every card size. The previous fixed
+  container height made them rectangles that changed shape as the card resized.
+  Tracks are CSS grid `repeat(N, minmax(0, 1fr))` rather than flex: 53 flex-basis
+  columns cannot divide a card width exactly, so their sum overflowed by a
+  sub-pixel and the scroll container clipped the last column's edge. `minmax(0,…)`
+  lets each track shrink below its content, so the total fits by construction. The
+  dashboard also widened to `max-w-6xl` — 53 square cells want the room. The widget
+  grid moved from 3 columns to 6 so every ratio lands on a whole track instead of
+  leaving a third unused: usage 4 + pinned 2, kanban the full row, and the calendar
+  and mail card an even 3 + 3.
+
+- **Clicking a message block selected nothing, so Ctrl+Shift+C copied the wrong
+  one.** Blocks are laid out with a one-row spacing gap that belongs to no entry
+  by the list's own contract — and with one-row blocks that made every OTHER row
+  dead. A click landing there resolved to no entry, no selection was recorded,
+  and the copy chord fell back to the last block, which is indistinguishable
+  from the feature being broken. The list keeps its exact contract (its tests
+  pin that a spacing row belongs to no entry); the click is now forgiving by one
+  row, because a user aiming at a block should not have to hit its exact row.
+  Rows outside the content still select nothing.
+- **Ctrl+Shift+C never copied a block.** xui's `CtrlC()` returns true for ANY
+  `ModCtrl+c` — shift included — and the stop/quit handler ran before the copy
+  handler, so the chord was claimed by "cancel the turn" and a copied block
+  never happened. Worse, most terminals without the kitty keyboard protocol send
+  the same byte (`0x03`) for both chords, so the modifier never arrives at all.
+  Three fixes: the copy chord is now offered *before* the Ctrl+C handler; when
+  nothing is running, a plain Ctrl+C with a selection copies it (the fallback for
+  terminals that cannot distinguish them); and the copy handler reports
+  UNHANDLED when there is nothing to copy, so the fallback cannot eat a plain
+  Ctrl+C and make quitting impossible.
+
+- **Mouse clicks never reached the message blocks.** They were used only for
+  the wheel and drag-selection, so every block's own click handling — a bash
+  block's expand/collapse on its title, an agent block's tree toggle — was dead
+  in the TUI. Selecting a long bash command without being able to expand it is
+  half a feature. Clicks are now dispatched to the block under the cursor in the
+  block's own coordinates; the title toggles, the body stays a selection surface
+  so dragging text inside the output never collapses it.
+
+- **Two clipboard-image tests failed for anyone on a real desktop.** They
+  asserted the clipboard read reported `ErrUnavailable`, which holds only on a
+  bare CI runner — the actual reader shells out to `wl-paste` / `xclip` /
+  `pbpaste` and succeeds on any developer machine, so `make test` was red for
+  every user while green in CI. The read is now an injectable seam on the
+  composer: the tests pin `ErrUnavailable` explicitly and pass on both.
+
+- **The block-selection highlight was invisible on most themes.** It painted a
+  hardcoded dark green tuned for one palette; on any other it was a tint you
+  could not see, so a working selection looked like no selection at all. It now
+  uses the theme's own `SelectionBg` token.
+
+- **Up/Down history browsing cost one press per LINE, so a draft looked lost.**
+  The arrows walked the *recalled entry's* wrapped rows before stepping between
+  entries, so a three-line command in history took three Ups to leave and three
+  Downs to get back — the draft was not destroyed, just several presses away,
+  which reads as "my text is gone". While browsing, the arrows now step entry by
+  entry, one press each, and the draft returns on the first Down past the newest
+  entry. A multi-line *draft* still keeps ordinary caret motion: Up moves the
+  caret and only recalls history from the first visual row, so the readline
+  contract is intact in both directions.
+
+- **The TUI ignored persona defaults on startup and on switch.** `resolveModel`
+  returned the controller's boot-time model without ever consulting the active
+  persona, so a TUI started while a persona with its own model was already
+  active ran the startup model until the user re-picked that persona to remind
+  it. The persona's model now wins at every session open, and `SetPersona`
+  refreshes the controller's cached model so the composer label and the
+  footer's context-fill denominator describe the model actually in use. A
+  persona without an override keeps the previous behavior, and a resolver miss
+  (a stale model name) degrades to the startup model rather than bricking the
+  session.
+- **The first Ctrl+C quit the TUI during a slow first token.** The stop/quit
+  split existed and worked, but `IsBusy()` derived everything from the
+  transcript — and between submitting and the first streamed token the model is
+  thinking, nothing is streaming, and no tool is running, so the first press
+  took the quit branch. A submit-to-first-token bridge now covers that gap: one
+  tap cancels the turn, two within the window exit. The bridge retires as soon
+  as the transcript has something to report, so a later turn can still quit.
+- **A long bash command claimed most of the viewport.** Only output had a
+  collapse budget; a multi-line heredoc or a flag-heavy one-liner rendered in
+  full before a single line of its result appeared. Collapsed rows now bound
+  the command to two wrapped rows, keeping the HEAD (a command's identity is
+  its verb and first arguments) and disclosing the hidden count. Expanding
+  still reveals the whole thing, and the toggle affordance now appears when the
+  command alone is truncated — previously that state showed an arrow only if
+  the block also had output.
+
+- **Memory consolidation was instructed to emit invalid JSON, so it never
+  harvested.** `prompt/memory-consolidation.tmpl` is `go:embed`-ed raw and
+  never executed through `text/template`, yet it carried text/template
+  escaping: every JSON example showed doubled braces (`{{"ops":...}}`), which
+  `json.Unmarshal` rejects at the first `{`. The outlet logged a parse
+  failure on every turn and wrote nothing — memory looked wired up and
+  silently stayed empty. The template's examples are now single-braced, and a
+  test feeds the prompt's own JSON back through the real parser so the two
+  cannot drift again.
+- **Every "never ask" mode now actually drops the bash sandbox.** Three gaps,
+  fixed together under one predicate. (1) The gate side keyed suppression on
+  `Mode == yolo` alone, so `dangerously_allow_all` and `allow_all_session` —
+  which short-circuit every rule and never prompt — still reported
+  `Sandboxed()`. (2) The exec side (`bashtool`) read only the config mode, so
+  the same flagged runs compiled a real containment profile. (3) The executor
+  attached the live mode from `ModeOf`, which returns "" for the shapes that
+  promise the most: `a1 run --yolo` builds a bare `AllowAll`, and an armed
+  session override reports its inner gate's mode. The result was walls around
+  a door nobody was guarding. Now `Policy.Unrestricted()` is the single
+  predicate: `sandboxEnforcing` consults it, `bashtool.sandboxSuppressed`
+  consults it, and the executor marks the tool context `yolo` for any
+  `permission.Unrestricted` gate — so a switch made from the shift-tab cycle,
+  the web footer pill, the settings row, or a persona's permission override
+  reaches the exec side on the next tool call. Prompting modes keep their
+  containment exactly as before, pinned by control cases.
+
+- **`models[].headers`: per-model extra HTTP headers on every provider
+  request.** Gateways like nano-gpt route on headers, not keys — the
+  same `api_key` can fan out to different upstreams by
+  `X-Provider: munito`, and until now a1 had no way to say that. The
+  new `headers:` map on a model entry is stamped onto every request
+  that model makes (chat, compaction, all four routers: OpenAI,
+  OpenAI Responses, Anthropic, Gemini), applied after the client's own
+  defaults so a configured header can add — or, when a gateway demands
+  it, override a built-in like `Authorization` or `Anthropic-Version`.
+  The config editor grew the matching surface: an "Extra headers"
+  field on every model card with `[header] : [value]` rows, an
+  "Add header" button, and blank-name rows skipped on save. Header
+  names and values are trimmed at parse; the header-free wire stays
+  byte-identical to before. The editor save carries the file's
+  headers the way it carries api_keys, so a stale page cannot silently
+  strip them; an explicit empty map clears.
 
 - **The config screen's empty-stats state no longer renders
   "[object HTMLDivElement]" as literal text.** `renderStats` built its
@@ -1566,8 +1838,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   model-facing `llm.Message` has no field for. `Session.AllEntries`
   exposes the full leaf-to-root branch for transcript rendering.
 
-### Fixed
-
 - **Tool-call clusters: whitespace rounds join the merge, every call gets
   the dropdown.** User's live screenshot of the fetch barrage ("great
   direction, just off execution"): each round rendered its own `fetch ×N`
@@ -2067,8 +2337,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   that built-in discipline (tool routing, coding standards) is gone while
   the override is active.
 
-### Fixed
-
 - **memstore read-your-write race (the parallel-test flake root cause).**
   `doWrite` acknowledged the caller from inside the write function before
   `tx.Commit()` ran, so a reader on another pool connection could miss a
@@ -2169,43 +2437,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   down targeted whole group blocks and the viewport could jump to the bottom
   of the palette. Rows are tagged with their index and looked up explicitly
   now; the view also follows filter changes back to the top.
-
-### Added
-
-- **Tool rows can start expanded — and do by default.** A new
-  `ui.auto_expand_tool_output` config key (editable in the web config editor
-  under "Terminal UI") opens every tool row by default, so file diffs and
-  command output are visible without pressing Enter. The key defaults to **on**,
-  so a config that never mentions it expands anyway; set
-  `auto_expand_tool_output: false` to opt out. Collapsing a row still sticks for
-  the rest of the session — the user's toggle always beats the config default.
-
-- **The TUI now names what is happening.** The composer status slot used to say
-  only "Calling tools…" while a tool ran. It now names the running tool and its
-  target while a single call is in flight (`Running edit (internal/permission/gate.go)…`),
-  falls back to a count when several run concurrently, and still ignores
-  user-initiated `!cmd` runs. Read-only and other tool rows also report how much
-  came back (`✓ grep EvaluateProspective (2 lines)`), so a finished row states its
-  outcome without expanding.
-
-- **File edits and reads render as cards.** `write` / `edit` tool rows render as
-  a Claude-Code-style card — `✓ internal/path.go +12 -3` on the header, with the
-  unified diff body carrying old/new line numbers, `+`/`-` colored against the
-  theme's success / destructive roles, and a dim separator between hunks.
-  `read` / `grep` rows use the same card shape with a line-number gutter instead
-  of a diff: `✓ read haiku.txt (3 lines)`, `✓ grep "cursor" in . (1 lines)`.
-  Added and removed lines are counted from the diff itself, so the edit stat is
-  never a guess; a failed edit shows its error immediately instead of hiding
-  behind the expand arrow.
-
-- **Sub-agent branches fork from the parent trajectory.** `agent_spawn` now
-  seeds the child gate from the parent's live label and shares its effect log
-  (`L0c := Lp`), instead of building a fresh gate from scratch. A child can no
-  longer start from an unconstrained top label, which was a laundering path for
-  data the parent had already ingested. Child acceptances and rulings stay
-  scope-bound, so they never cross the fork boundary.
-
-### Fixed
 
 - **`/config` works outside the source tree.** The editor page is embedded in
   the binary, so `a1 config` no longer fails with "config.html not found" when
@@ -2324,18 +2555,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   and Tailwind in a single HTML document embedded in the binary, so there is no
   build step or node toolchain to install.
 
-### Changed
-
-- **Web chat no longer depends on htmx.** The sidebar fragment swap, the prompt
-  and permission round-trips, and mode switching all go through `fetch` now.
-  htmx's `ajax()` resolves to `undefined` with `swap:"none"` and to an XHR
-  otherwise, so it could never return a parsed JSON body — which is why the
-  stop button used to 404 and lock the composer until the turn ran to
-  completion. htmx is no longer loaded from a CDN, and the live stream was
-  already a hand-rolled `EventSource`.
-
-### Fixed
-
 - **`/api/cancel` now stops the turn.** The browser never learned the session
   id the server assigns on the first prompt, so every cancel request carried an
   empty id and returned "session is not running". The id is adopted from the
@@ -2348,53 +2567,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   restart), and a permission-prompt card that never resolved, leaving the
   composer locked and the status pill stuck on "thinking…" for the whole turn.
   Both are fixed and covered by regression tests.
-
-
-### Removed
-
-- Removed hash-based edit anchors (`@file path#TAG` and `LINE#HASH`) from `edit`, `read`, `grep`, `secret`, `stack`, `test`, and `vector_search`. The new `str_replace`-style `edit` tool uses `old_str` / `new_str` instead.
-
-### Added
-
-- **Curated skill library:** 41 pre-built skills ship embedded and install to
-  `~/.a1/skills/` on first run. Each is a `SKILL.md` with YAML frontmatter, a
-  structured operating loop, and a `references/` directory. The harness loads
-  them into the system prompt and routes by keyword trigger. Covers keel skills
-  (`rigorous-coding`, `agent-orchestration`, `spec-driven-development`,
-  `debugging-wizard`), language skills (Go, Rust, Python, TypeScript, C++, .NET,
-  Swift, JVM, PHP, Ruby, Lua), framework skills (React, Astro, Vue, Angular,
-  HTMX, Alpine), and domain skills (system architecture, API design, cloud-native,
-  SRE, data engineering, LLM engineering, testing, code review).
-- **Skill routing guide** in the system prompt: keel → domain → language →
-  framework loading order, with rules for multi-skill stacking.
-
-### Changed
-
-- **Current date and time in every turn's context.** Each LLM request now leads
-  with a system message carrying the full date, weekday, clock time, ISO week,
-  and timezone zone (e.g. `Friday, 9 October 2026 (20:56:43), 2026-10-09 (ISO
-  week 2026-W41, zone CDT)`). The stamp is regenerated per turn, so long-running
-  sessions no longer drift from the wall clock, and relative phrasing
-  ("yesterday", "next sprint") resolves against a real date instead of the
-  model's training cutoff. Applies to the TUI, `a1 run`, and sub-agents.
-
-### Deprecated
-
-- **Post-fork documentation drift is now fixed across the tree.** `AGENTS.md`,
-  `doc/*.md`, `CONTRIBUTING.md`, `SECURITY.md`, `.goreleaser.yaml`, and ~50 code
-  comments still described the upstream project: module path
-  `github.com/pulseaiclub/phi`, clone URLs, `~/.phi/` paths, and `phi update`.
-  They now say `github.com/damien1141/a1`, `.a1/`, and `a1 update`, matching the
-  binary that actually ships.
-
-- **`auto_expand_tool_output` no longer opens every row.** It now opens
-  file-editing rows only. `read` / `grep` rows render as a one-line summary and
-  `bash` rows render a tail preview of their output, regardless of the setting.
-  The opt-out key keeps its old meaning (`false` = fully collapsed).
-
-### Removed
-
-### Fixed
 
 - **Identity hygiene: the fork's old name stops leaking.** The model env
   overrides are `A1_*` (`A1_MODEL`, `A1_API_KEY`, `A1_BASE_URL`,
@@ -2454,43 +2626,53 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   the loader to the `A1_*` names with `PHI_*` kept as a one-cycle
   deprecation fallback — the readme's original claim is true again.
 
-### Added
+- **Four decision-model gates were silently dead, all from the same mistake.**
+  The model answers a bare probability with no confidence field, so
+  `Answer.Certainty()` falls back to `max(p, 1-p)` — far below floors written as if
+  confidence were a separate signal. Every verdict was discarded as "indecisive":
+  the memory dedupe band, the completion judge, compaction's omission classifier
+  (a routine tool result scores 0.58 against a 0.70 floor, so compaction kept
+  everything it should have dropped), and sub-agent role selection (a clear pick
+  scores 0.32 against 0.60, so the selector never chose a model at all). Each one
+  looked like a cautious feature declining to act rather than a broken one. Every
+  site is now pinned by a test verified to FAIL at the old floor.
 
-- **Skills route on their trigger keywords instead of their prose.** Every
-  shipped skill has always carried a `metadata.triggers` list in its frontmatter,
-  and the system prompt's routing section told the model to match against it —
-  but the parser skipped the nested `metadata:` map, so the catalog shipped the
-  full `description` instead and the prompt contradicted the data it was handing
-  the model. The parser now reads `metadata.triggers` (quoted list, block scalar,
-  or comma list) and the catalog renders it.
+- **Both new decision-model questions did not discriminate at first.** A bare "do
+  these two statements state the same fact?" scored ~0.01 for *every* pair,
+  identical text included. Rewriting it as a situation ("it already stored X, it is
+  about to store Y, is Y a duplicate?") moved scores into a usable range and lifted
+  the dedupe fixture from 0.50 to 0.70. Ten phrasings were measured; every richer
+  enum did worse than the binary verdict.
 
-  The catalog shrink is the point: **~4,800 → ~2,350 tokens of every turn**, with
-  no skill lost and routing *more* accurate, because a keyword list is faster to
-  match than a sentence. The system prompt as a whole drops ~12.5k → ~10.1k
-  tokens per turn. The `**Location:**` line is gone too — the model can derive
-  `~/.a1/skills/<name>/SKILL.md` from the name, and it cost ~1,000 tokens to
-  print 41 paths. A third-party skill with no triggers falls back to its
-  description, so it is never silently invisible.
+- **The dedupe band's default was withdrawn after measurement.** It shipped as
+  `merge` on a fixture reporting zero wrong merges — from a fixture with no
+  near-identical-but-distinct pair, so it could not see the failure it existed to
+  rule out. Adding that case surfaced an immediate false positive ("decay probe
+  number 5" merged with "number 6", destroying a distinct fact). The default is now
+  `log`, with `merge` an opt-in: a wrong merge cannot be undone.
 
-- **Read and bash rows are collapsed by default.** A `read` / `grep` row now
-  renders as a one-line summary — `✓ read internal/permission/gate.go (3 lines)`
-  — instead of a card of file content, and a `bash` row keeps a tail preview
-  instead of expanding to the full retained log:
+- **Clicking a message block selected nothing, so Ctrl+Shift+C copied the wrong
+  one.** Blocks are laid out with a one-row spacing gap that belongs to no entry by
+  the list's own contract, and with one-row blocks that made every other row
+  select the wrong entry. The click handler now probes the gap above the point
+  rather than loosening `IndexAtPoint`, whose exact behaviour is pinned by its own
+  tests.
 
-  ```
-  $ go test ./... ▶
-    === RUN   TestHandler193
-    --- PASS: TestHandler193 (0.01s)
-    … +392 more lines
-  ```
+- **`WrapSpans` wrapped per grapheme, not per word.** The two-phase rewrite groups
+  styled cells into tokens first, then packs greedily: a space is content at a real
+  line start (after a newline) and an artifact at a wrap start, where it is
+  consumed and never becomes its own row. The old differential test was a
+  reimplementation of the bug it certified; it is now hand-written contract cases
+  plus invariants.
 
-  The preview is capped at the last 8 output lines with a dim
-  `… +N more lines` trailer, measured on wrapped rows so one 400-column log line
-  cannot blow the budget. File edits still open automatically — a diff is the
-  one thing that must not be missed — and a user's own expand/collapse choice on
-  any row still wins for the rest of the session.
+- **SearXNG search backend** (`search.searxng_url`, or `A1_SEARXNG_URL`) gives
+  `fetch` a dependable general-web path that is not subject to the captcha walls
+  making the DuckDuckGo scraper unreliable on datacenter IPs.
+
 
 ### Removed
+
+- Removed hash-based edit anchors (`@file path#TAG` and `LINE#HASH`) from `edit`, `read`, `grep`, `secret`, `stack`, `test`, and `vector_search`. The new `str_replace`-style `edit` tool uses `old_str` / `new_str` instead.
 
 - **The legacy `judge:` config section and its web-panel twin.** The
   config page carried two panels for one idea: "Judge" edited the pre-JEV
@@ -2505,7 +2687,20 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   the judge tool answers with the configuration error naming `jev:` when
   nothing resolves.
 
-### Security
+
+### Deprecated
+
+- **Post-fork documentation drift is now fixed across the tree.** `AGENTS.md`,
+  `doc/*.md`, `CONTRIBUTING.md`, `SECURITY.md`, `.goreleaser.yaml`, and ~50 code
+  comments still described the upstream project: module path
+  `github.com/pulseaiclub/phi`, clone URLs, `~/.phi/` paths, and `phi update`.
+  They now say `github.com/damien1141/a1`, `.a1/`, and `a1 update`, matching the
+  binary that actually ships.
+
+- **`auto_expand_tool_output` no longer opens every row.** It now opens
+  file-editing rows only. `read` / `grep` rows render as a one-line summary and
+  `bash` rows render a tail preview of their output, regardless of the setting.
+  The opt-out key keeps its old meaning (`false` = fully collapsed).
 
 <!-- Released section -->
 <!-- Everything from here down is frozen history. Only a release PR carrying

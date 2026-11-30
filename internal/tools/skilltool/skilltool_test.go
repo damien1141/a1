@@ -23,10 +23,13 @@ func writeSkill(t *testing.T, root, name, triggers string) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(content), 0o644))
 }
 
+// runListSkills drives list_skills in VERBOSE mode: these tests exercise the
+// routed catalog (orderCatalog), which is now the opt-in path. The default is
+// names-only, covered separately in trio_test.go.
 func runListSkills(t *testing.T, skillPath string) string {
 	t.Helper()
 	tool := ListSkillsTool(skillPath)
-	res, err := tool.Run(t.Context(), json.RawMessage("{}"))
+	res, err := tool.Run(t.Context(), json.RawMessage(`{"verbose":true}`))
 	require.NoError(t, err)
 	return res.Content
 }

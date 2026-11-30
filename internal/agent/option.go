@@ -31,6 +31,9 @@ type engineConfig struct {
 	agentDepth   int                 // this engine's fleet depth (0 = top-level; Bet 04)
 	extensions   *extension.Runner
 	omitExtTools bool
+	// budgetNotice supplies an advisory provider-spend warning for sub-agent
+	// spawn results (nil = no opinion).
+	budgetNotice func() string
 	mcp          *mcp.Pool
 	hooks        llmclient.Hooks
 	memStore     *memstore.Store
@@ -168,6 +171,12 @@ func WithMaxToolCalls(n int) EngineOption {
 // WithJobs registers agent_* tools against the given job manager.
 func WithJobs(jobs *job.Manager) EngineOption {
 	return func(c *engineConfig) { c.jobs = jobs }
+}
+
+// WithBudgetNotice supplies a provider-spend warning attached to sub-agent spawn
+// results. Advisory only: it never blocks a spawn or substitutes a model.
+func WithBudgetNotice(fn func() string) EngineOption {
+	return func(c *engineConfig) { c.budgetNotice = fn }
 }
 
 // WithScheduler registers the schedule tool (Bet 01 Clock) against the

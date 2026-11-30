@@ -220,7 +220,8 @@ var transportPatterns = []*regexp.Regexp{
 // retryAfterPattern pulls a provider-stated wait out of error text:
 // "try again in 30s", "retrying in 5 seconds", "resets in 1 minute".
 var retryAfterPattern = regexp.MustCompile(
-	`(?i)(?:try again|retry(?:ing)?|resets?|available)[^0-9]{0,16}(\d{1,6})\s*(seconds?|secs?|s\b|minutes?|mins?|m\b|hours?|h\b)`)
+	`(?i)(?:try again|retry(?:ing)?|resets?|available)[^0-9]{0,16}(\d{1,6})\s*(seconds?|secs?|s\b|minutes?|mins?|m\b|hours?|h\b)`,
+)
 
 // StatusRetryOwned reports whether err is an APIError whose status the HTTP
 // layer's own retry (util.DoWithRetry) has already exhausted: 429s get five

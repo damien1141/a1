@@ -22,7 +22,8 @@ import (
 func openTestStore(t *testing.T) *memstore.Store {
 	t.Helper()
 	s, err := memstore.Open(
-		filepath.Join(t.TempDir(), "m.db"), memstore.FakeEmbedder{DimCount: 64}, memstore.DefaultParams())
+		filepath.Join(t.TempDir(), "m.db"), memstore.FakeEmbedder{DimCount: 64}, memstore.DefaultParams(),
+	)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	return s
@@ -130,7 +131,8 @@ func TestRunRecall_Positive(t *testing.T) {
 
 		// Documented per-result format: [date · kind · P=0.xx] #id: content.
 		want := regexp.MustCompile(
-			`^\[\d{4}-\d{2}-\d{2} · fact · P=0\.\d{2}\] #1: ` + regexp.QuoteMeta(content) + `$`)
+			`^\[\d{4}-\d{2}-\d{2} · fact · P=0\.\d{2}\] #1: ` + regexp.QuoteMeta(content) + `$`,
+		)
 		lines := strings.Split(res.Content, "\n")
 		require.Len(t, lines, 1, "one memory must render as one line")
 		assert.Regexp(t, want, lines[0])

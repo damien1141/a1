@@ -2,6 +2,7 @@
 package editor
 
 import (
+	"context"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -111,6 +112,14 @@ func NewEditor(
 	e.transcript.Sync()
 	e.footer.BindComposer(e.composer)
 	e.footer.SetLabelContext(e.transcript.Snapshot)
+	// Usage segment: the controller renders it from a cached snapshot, so this
+	// never blocks a frame. "" hides the segment entirely when unconfigured.
+	e.footer.SetSpendLabel(func() string {
+		if e.ctrl != nil {
+			return e.ctrl.SpendLabel()
+		}
+		return ""
+	})
 	e.footer.SetLiveJobs(func() int {
 		if e.ctrl != nil {
 			return e.ctrl.LiveJobCount()
@@ -664,6 +673,14 @@ func (e *Editor) StartUpdateCheck(cacheDir string) {
 			Current: info.Current,
 		})
 	}()
+}
+
+// StartUsage begins polling provider spend/balance in the background. A no-op when
+// usage is unconfigured, so callers need no guard.
+func (e *Editor) StartUsage(ctx context.Context) {
+	if e.ctrl != nil {
+		e.ctrl.StartUsagePolling(ctx)
+	}
 }
 
 // StartBranchWatch hot-reloads the git branch in the path label when the

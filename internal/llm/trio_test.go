@@ -210,10 +210,14 @@ func TestRequestBytesVsWholeSliceMarshal_Differential(t *testing.T) {
 		{
 			{Role: RoleSystem, Content: "be terse"},
 			{Role: RoleUser, Content: "look", Images: []Image{{Data: "QUJD", MimeType: "image/png"}}},
-			{Role: RoleAssistant, Content: "done",
-				ToolCalls: []ToolCall{{ID: "c1", Type: "function",
-					Function: Function{Name: "read", Arguments: `{"path":"a"}`}}},
-				Usage: Usage{TotalTokens: 7}},
+			{
+				Role: RoleAssistant, Content: "done",
+				ToolCalls: []ToolCall{{
+					ID: "c1", Type: "function",
+					Function: Function{Name: "read", Arguments: `{"path":"a"}`},
+				}},
+				Usage: Usage{TotalTokens: 7},
+			},
 			{Role: RoleTool, ToolCallID: "c1", Content: "ok", Runtime: true},
 		},
 	}

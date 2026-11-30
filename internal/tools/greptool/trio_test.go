@@ -160,7 +160,7 @@ func parseGrepBlocks(content string) map[string][]string {
 	return out
 }
 
-func runGrepJSON(t *testing.T, in grepInput) (content string, detail string) {
+func runGrepJSON(t *testing.T, in grepInput) (content, detail string) {
 	t.Helper()
 	requireRG(t)
 	raw, err := json.Marshal(in)

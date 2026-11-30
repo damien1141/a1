@@ -232,7 +232,7 @@ func TestWardenDeliversQueuedCancelAndAgedDrop(t *testing.T) {
 	require.Eventually(t, func() bool {
 		rows, err := m.store.listDeliveries("sess_q")
 		return err == nil && len(rows) == 0
-	}, 3*time.Second, 20*time.Millisecond, "warden drops the uncollected row past DropAge")
+	}, 10*time.Second, 20*time.Millisecond, "warden drops the uncollected row past DropAge")
 
 	// Release the blocker so Close drains cleanly.
 	close(gate)

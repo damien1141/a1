@@ -145,13 +145,15 @@ func (s *rpcServer) handleLine(ctx context.Context, line []byte) rpcReply {
 	}
 	if !s.allowed[req.Tool] {
 		return rpcReply{OK: false, Result: fmt.Sprintf(
-			"tool '%s' is not available inside scripts. Available: %s", req.Tool, allowedToolNames())}
+			"tool '%s' is not available inside scripts. Available: %s", req.Tool, allowedToolNames(),
+		)}
 	}
 	s.mu.Lock()
 	if s.calls >= maxToolCalls {
 		s.mu.Unlock()
 		return rpcReply{OK: false, Result: fmt.Sprintf(
-			"script tool call limit reached (%d calls). No more tool calls are allowed in this execution.", maxToolCalls)}
+			"script tool call limit reached (%d calls). No more tool calls are allowed in this execution.", maxToolCalls,
+		)}
 	}
 	s.calls++
 	s.mu.Unlock()

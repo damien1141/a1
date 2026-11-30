@@ -59,12 +59,12 @@ func (stackExchangeEngine) Matches(query string) bool {
 // https://api.stackexchange.com/2.3/search?site=stackoverflow&...
 type stackExchangeSearchResponse struct {
 	Items []struct {
-		Title      string   `json:"title"`
-		Link       string   `json:"link"`
-		Score      int      `json:"score"`
-		Tags       []string `json:"tags"`
-		IsAnswered bool     `json:"is_answered"`
-		AnswerCount int    `json:"answer_count"`
+		Title       string   `json:"title"`
+		Link        string   `json:"link"`
+		Score       int      `json:"score"`
+		Tags        []string `json:"tags"`
+		IsAnswered  bool     `json:"is_answered"`
+		AnswerCount int      `json:"answer_count"`
 	} `json:"items"`
 }
 

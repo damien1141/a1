@@ -1,8 +1,8 @@
 package fetchtool
 
 import (
-        "regexp"
-        "strings"
+	"regexp"
+	"strings"
 )
 
 // regexpCompile wraps regexp.Compile. The indirection exists so search.go
@@ -10,7 +10,7 @@ import (
 // findAllStringSubmatch and findFirstStringSubmatch. A pattern that fails
 // to compile returns nil matches from the call sites (no panic).
 func regexpCompile(pattern string) (*regexp.Regexp, error) {
-        return regexp.Compile(pattern)
+	return regexp.Compile(pattern)
 }
 
 // htmlCommentRe matches HTML comment blocks: <!-- ... -->. The (?s) flag
@@ -30,12 +30,11 @@ var htmlCommentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
 // swallowing only the comment text but leaving its contents in the
 // parseable HTML.
 func stripHTMLComments(s string) string {
-        stripped := htmlCommentRe.ReplaceAllString(s, "")
-        // Handle the unclosed-comment edge case: if there's an unmatched
-        // <!-- at any point, drop everything from there to EOF.
-        if idx := strings.Index(stripped, "<!--"); idx >= 0 {
-                stripped = stripped[:idx]
-        }
-        return stripped
+	stripped := htmlCommentRe.ReplaceAllString(s, "")
+	// Handle the unclosed-comment edge case: if there's an unmatched
+	// <!-- at any point, drop everything from there to EOF.
+	if idx := strings.Index(stripped, "<!--"); idx >= 0 {
+		stripped = stripped[:idx]
+	}
+	return stripped
 }
-

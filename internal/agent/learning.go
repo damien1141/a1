@@ -8,6 +8,7 @@ import (
 
 	"github.com/damien1141/a1/internal/debuglog"
 	"github.com/damien1141/a1/internal/llm"
+	"github.com/damien1141/a1/internal/project"
 	"github.com/damien1141/a1/internal/skillstats"
 )
 
@@ -50,19 +51,44 @@ const defaultLearnNudgeInterval = 10
 const learningReviewTimeout = 10 * time.Minute
 
 // memorySubstrateLive reports whether the memory dimension of the loop is
-// armed: the shared bank exists AND memory is effectively on (persona-aware,
-// same gate that registers the remember/recall tools).
+// armed: the user opted in, the shared bank exists, AND memory is effectively on
+// (persona-aware, same gate that registers the remember/recall tools).
+//
+// The opt-in is new and load-bearing. Before `learning.enabled` existed, this
+// predicate asked only whether the substrate was present — so any install with a
+// memory bank ran background reviews whether the user wanted them or not.
 func (engine *Engine) memorySubstrateLive() bool {
+	if !learningConfig().MemoryResolved() {
+		return false
+	}
 	if !engine.MemoryEnabled() {
 		return false
 	}
 	return engine.memStoreForActivePersona() != nil
 }
 
-// skillSubstrateLive reports whether the skill dimension is armed: a skills
-// directory is configured (list_skills is registered against it).
+// skillSubstrateLive reports whether the skill dimension is armed: the user
+// opted in AND a skills directory is configured.
+//
+// Configuring a skills directory is not consent to write into it. That was the
+// whole bug: the loop kept authoring skills for anyone who had turned skills on
+// for READING.
 func (engine *Engine) skillSubstrateLive() bool {
+	if !learningConfig().SkillsResolved() {
+		return false
+	}
 	return strings.TrimSpace(engine.modelCfg.SkillPath) != ""
+}
+
+// learningConfig reads the live learning section off the project, tolerating an
+// unloaded project (tests, early startup). A missing section reads as all-off,
+// matching personal.enabled: consent must be explicit.
+func learningConfig() project.LearningConfig {
+	proj := project.GetDefaultProject()
+	if proj == nil || proj.Config() == nil {
+		return project.LearningConfig{}
+	}
+	return proj.Config().Learning
 }
 
 // tickMemoryNudge advances the turns-since-memory counter at turn start.
@@ -224,6 +250,12 @@ func (engine *Engine) fireLearningReview(snapshot []llm.Message, reviewMemory, r
 		reviewSkills = false
 	}
 	if !reviewMemory && !reviewSkills {
+		return
+	}
+	// JEV admission: skip a fire that is confidently not worth reviewing. An
+	// unknown answer proceeds — a decision model that is down must never turn
+	// learning off, since that would change behaviour nobody asked to change.
+	if !engine.learningReviewDecision(snapshot) {
 		return
 	}
 	if !engine.reviewInFlight.CompareAndSwap(false, true) {

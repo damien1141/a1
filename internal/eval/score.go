@@ -190,7 +190,17 @@ func walkUserEntry(msg llm.Message, res *EvalResult) {
 
 func walkAssistantEntry(e session.SessionMessageEntry, model string, res *EvalResult) {
 	msg := e.Message
-	if u := msg.Usage; u.TotalTokens > 0 || u.PromptTokens > 0 || u.CompletionTokens > 0 {
+	// Usage lives on the ENTRY, not on Message: llm.Message.Usage is json:"-" so
+	// a re-loaded session has a zero struct there. Reading msg.Usage made every
+	// scored run report 0 tokens even though the file carried real counts —
+	// the golden run showed "tokens 0" next to sessions holding 10,858.
+	//
+	// In-memory the wrapper mirrors msg.Usage, so this also covers the live case.
+	u := e.Usage
+	if u.TotalTokens == 0 && u.PromptTokens == 0 && u.CompletionTokens == 0 {
+		u = msg.Usage
+	}
+	if u.TotalTokens > 0 || u.PromptTokens > 0 || u.CompletionTokens > 0 {
 		total := int64(u.TotalTokens)
 		if total == 0 {
 			// Disjoint buckets: prompt (uncached) + cached + completion.

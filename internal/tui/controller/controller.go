@@ -27,6 +27,7 @@ import (
 	"github.com/damien1141/a1/internal/schedule"
 	"github.com/damien1141/a1/internal/session"
 	"github.com/damien1141/a1/internal/tools/tooldef"
+	"github.com/damien1141/a1/internal/usage"
 
 	"github.com/damien1141/a1/internal/vault"
 )
@@ -54,7 +55,23 @@ type EngineController struct {
 	modelCfg   llm.ModelConfig
 	// roleModels maps sub-agent role → model name. Empty → inherit modelCfg.
 	roleModels map[job.Role]string
-	jobs       *job.Manager
+	// roleCandidates is the per-role pool the selector may choose from. Empty or
+	// single-entry roles skip the call entirely.
+	roleCandidates map[job.Role][]roleCandidate
+	// roleSelector picks among roleCandidates (nil = no decision model).
+	roleSelector *roleSelector
+	// usagePoller caches provider spend/balance for the footer segment.
+	usagePoller *usage.Poller
+	// usageBudgetUsd gives the readout a denominator; 0 means balance only.
+	usageBudgetUsd float64
+	// roleSelectorOff disables the selector at runtime without touching config.
+	// Default comes from agents.models.selector_enabled; the palette flips it so a
+	// user can stop the per-spawn call for a session.
+	roleSelectorOff atomic.Bool
+	// roleTaskCtx carries the current spawn's task text into modelForRole.
+	roleTaskMu  sync.Mutex
+	roleTaskCtx context.Context
+	jobs        *job.Manager
 	// scheduler is the Clock (Bet 01): durable wake-ups that fire jobs
 	// while this surface lives and persist for the daemon (a1 serve).
 	scheduler *schedule.Scheduler
@@ -147,6 +164,28 @@ func NewController(bus *Bus, proj *project.Project, cwd string) (*EngineControll
 	}
 	if s := config.Agents.Models.Worker; s != "" {
 		c.roleModels[job.RoleWorker] = s
+	}
+	// Candidate pools per role: a role with two or more models has a real choice
+	// and the selector can tailor it to the task. One entry is not worth a call.
+	c.roleCandidates = map[job.Role][]roleCandidate{
+		job.RoleExplore: roleCandidatesFor(config.AllModels(), config.Agents.Models.Candidates.Explore),
+		job.RoleReview:  roleCandidatesFor(config.AllModels(), config.Agents.Models.Candidates.Review),
+		job.RoleWorker:  roleCandidatesFor(config.AllModels(), config.Agents.Models.Candidates.Worker),
+	}
+	c.roleSelector = newRoleSelector()
+
+	// Usage poller: reads provider spend/balance into a cached snapshot the footer
+	// shows. Never blocks a frame — the surfaces read the cache, the poller
+	// refreshes on a timer. An unconfigured provider makes every call a no-op.
+	uc := config.Usage
+	c.usagePoller = usage.NewPoller(
+		usage.New(usage.Config{Provider: uc.ResolvedProvider(), BaseURL: uc.BaseURL, APIKey: uc.APIKey}),
+		time.Duration(uc.ResolvedRefreshSec())*time.Second,
+	)
+	c.usageBudgetUsd = uc.MonthlyBudgetUsd
+	// selector_enabled: nil means "on when a pool exists" — the pool is the opt-in.
+	if cfg := config.Agents.Models.SelectorEnabled; cfg != nil && !*cfg {
+		c.roleSelectorOff.Store(true)
 	}
 
 	extRunner := loadExtensions(proj)
@@ -572,6 +611,22 @@ func (c *EngineController) resolvePersonaModel(name string) (llm.ModelConfig, bo
 
 func (c *EngineController) modelForRole(role job.Role) llm.ModelConfig {
 	role = job.NormalizeRole(string(role))
+
+	// Candidate pool: when a role lists two or more models and a decision model is
+	// configured, a task-aware choice beats a fixed mapping. A single-entry pool,
+	// no task, or an unavailable selector all fall through to the static mapping —
+	// the selector can only improve on it, never replace it.
+	if pool := c.roleCandidates[role]; len(pool) >= 2 && c.roleSelector != nil && !c.roleSelectorOff.Load() {
+		if task := spawnTaskFrom(c.spawnCtx()); task != "" {
+			if picked := c.roleSelector.Choose(c.spawnCtx(), role, task, pool); picked != "" {
+				if m, ok := c.proj.Config().FindModel(picked); ok {
+					debuglog.Logf("agents: selector chose %q for %s", picked, role)
+					return m
+				}
+			}
+		}
+	}
+
 	if name := c.roleModels[role]; name != "" {
 		if m, ok := c.proj.Config().FindModel(name); ok {
 			return m
@@ -579,6 +634,73 @@ func (c *EngineController) modelForRole(role job.Role) llm.ModelConfig {
 		debuglog.Logf("agents: unknown role model %q for %s; using parent", name, role)
 	}
 	return c.modelCfg
+}
+
+// SpendLabel renders the footer's usage segment, or "" when usage is unconfigured
+// or the snapshot is unusable. A blank segment beats an error string in the
+// footer, so callers hide it on "".
+func (c *EngineController) SpendLabel() string {
+	if c == nil || c.usagePoller == nil {
+		return ""
+	}
+	return usage.SpendLabel(c.usagePoller.Snapshot(), c.usageBudgetUsd)
+}
+
+// UsagePolling reports whether a provider is configured, so the caller knows
+// whether starting the poller goroutine would do anything.
+func (c *EngineController) UsagePolling() bool {
+	return c != nil && c.usagePoller != nil
+}
+
+// StartUsagePolling refreshes the snapshot in the background until ctx is done.
+// A no-op when usage is unconfigured.
+func (c *EngineController) StartUsagePolling(ctx context.Context) {
+	if c == nil || c.usagePoller == nil {
+		return
+	}
+	go c.usagePoller.Run(ctx)
+}
+
+// AgentsSelectorEnabled reports whether the per-task model choice is active.
+func (c *EngineController) AgentsSelectorEnabled() bool {
+	if c == nil {
+		return false
+	}
+	return c.roleSelector != nil && !c.roleSelectorOff.Load()
+}
+
+// SetAgentsSelectorEnabled turns the per-task model choice on or off for this
+// session. Off means every spawn uses the configured static role model — no
+// decision-model call, no latency, no tailoring.
+func (c *EngineController) SetAgentsSelectorEnabled(on bool) {
+	if c == nil {
+		return
+	}
+	c.roleSelectorOff.Store(!on)
+}
+
+// spawnCtx is the context carrying an in-flight spawn's task text. Kept as a
+// field so modelForRole keeps its (role) signature — the job manager calls it
+// without a context, and widening that interface for one optional input would
+// touch every call site.
+func (c *EngineController) spawnCtx() context.Context {
+	if c.roleTaskCtx != nil {
+		return c.roleTaskCtx
+	}
+	return context.Background()
+}
+
+// SetSpawnTask records the task text for the next role resolution. Called by the
+// spawn path immediately before it asks for a model; cleared by the caller when
+// the spawn is done.
+func (c *EngineController) SetSpawnTask(task string) {
+	c.roleTaskMu.Lock()
+	defer c.roleTaskMu.Unlock()
+	if strings.TrimSpace(task) == "" {
+		c.roleTaskCtx = nil
+		return
+	}
+	c.roleTaskCtx = WithSpawnTask(context.Background(), task)
 }
 
 // SetRoleModel sets the session-only model name for a sub-agent role.
@@ -1130,6 +1252,10 @@ func (c *EngineController) openEngine(
 		agent.WithQuestion(c.askUserQuestion),
 		agent.WithContinueAsk(c.askContinue),
 		agent.WithJobs(c.engineJobs()),
+		// Spend warning on sub-agent spawns. Advisory: the job still runs, and the
+		// model is never substituted — a silent downgrade would be worse than the
+		// cost it avoids.
+		agent.WithBudgetNotice(c.BudgetWarning),
 		agent.WithScheduler(c.engineScheduler()),
 		agent.WithExtensions(extRunner),
 		agent.WithMCP(c.mcpPool),

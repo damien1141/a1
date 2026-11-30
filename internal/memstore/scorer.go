@@ -26,9 +26,11 @@ type Params struct {
 }
 
 func DefaultParams() Params {
-	return Params{D: 0.5, Tau: 0, Beta: 3, Lambda: 2.5, WKwd: 0.5,
+	return Params{
+		D: 0.5, Tau: 0, Beta: 3, Lambda: 2.5, WKwd: 0.5,
 		Sigma: 1, Gamma: 0.7, Mu: 0.5, K: 6, M: 25, VecTop: 25,
-		FtsTop: 50, Diversity: 0.85, TRef: 1}
+		FtsTop: 50, Diversity: 0.85, TRef: 1,
+	}
 }
 
 // Cues is the recall-time context (encoding specificity, §3.3).
@@ -41,9 +43,11 @@ type Cues struct {
 // BaseActivation — eq. (1): B = β + ln( Σ_j (1 + Δt_j/t_ref)^(-d) )
 // rehearsals must include the encoding time. Δt in hours.
 // Worked examples (β=3, d=0.5, t_ref=1) — pinned by golden tests:
-//   30d old, never retrieved:            B = -0.290  (below τ: forgotten)
-//   30d old, retrieved once 2d ago:      B = +1.286  (alive)
-//   encode + 5 weekly rehearsals:        B =  3.222  (effectively permanent)
+//
+//	30d old, never retrieved:            B = -0.290  (below τ: forgotten)
+//	30d old, retrieved once 2d ago:      B = +1.286  (alive)
+//	encode + 5 weekly rehearsals:        B =  3.222  (effectively permanent)
+//
 // One fresh recall ≈ full reset: the Δt=0 term contributes 1.0 and dominates.
 func BaseActivation(p Params, rehearsals []time.Time, now time.Time) float64 {
 	sum := 0.0

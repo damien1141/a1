@@ -69,25 +69,48 @@ func TestRunListSkills_Negative(t *testing.T) {
 		writeSkill(t, dir, "alpha", "a1")
 		res, err := ListSkillsTool(dir).Run(t.Context(), json.RawMessage(`not json at all`))
 		require.NoError(t, err)
-		assert.Contains(t, res.Content, "### alpha")
+		// Undecodable input falls back to the DEFAULT (names-only) shape rather
+		// than erroring: a listing is never worth failing.
+		assert.Contains(t, res.Content, "alpha")
+		assert.NotContains(t, res.Content, "###", "default mode is names-only")
 	})
 }
 
 // ---------- differential ----------
 
-// oracle: hand-written golden literal — the catalog format the model
-// consumes (### name, then the trigger list, or the description fallback
-// when a skill declares no triggers), written out by hand for a two-skill
-// fixture.
+// oracle: hand-written golden literals for BOTH shapes, written out by hand for
+// a two-skill fixture.
+//
+// The default is names-only: the routed catalog cost ~2,462 tokens for this
+// repo's 42 skills on every call. `verbose:true` keeps the old catalog
+// reachable, and its golden literal is pinned here so the escape hatch cannot
+// rot silently.
 func TestRunListSkills_Catalog_Differential(t *testing.T) {
 	session.SetDefaultVault(nil)
 	dir := t.TempDir()
 	writeSkill(t, dir, "alpha", "go, golang")
 	writeSkill(t, dir, "beta", "")
 
-	res, err := ListSkillsTool(dir).Run(t.Context(), json.RawMessage(`{}`))
-	require.NoError(t, err)
-	assert.Equal(t, `### alpha
+	t.Run("default is names only", func(t *testing.T) {
+		res, err := ListSkillsTool(dir).Run(t.Context(), json.RawMessage(`{}`))
+		require.NoError(t, err)
+		assert.Equal(t, `2 skills:
+
+alpha
+beta
+
+describe_skill(names: [...]) for what one does; activate_skill(name) to load it.`, res.Content)
+		assert.Equal(t, "2 skills", res.Summary)
+		assert.Equal(t, res.Content, res.Output)
+		// The whole point of the split: the default must stay small.
+		assert.Less(t, len(res.Content), 200,
+			"names-only must be a fraction of the catalog (was ~2,462 tokens for 42 skills)")
+	})
+
+	t.Run("verbose keeps the routed catalog", func(t *testing.T) {
+		res, err := ListSkillsTool(dir).Run(t.Context(), json.RawMessage(`{"verbose":true}`))
+		require.NoError(t, err)
+		assert.Equal(t, `### alpha
 
 triggers: go, golang
 
@@ -96,8 +119,8 @@ triggers: go, golang
 description: beta skill
 
 `, res.Content)
-	assert.Equal(t, "2 skills", res.Summary)
-	assert.Equal(t, res.Content, res.Output)
+		assert.Equal(t, "2 skills", res.Summary)
+	})
 }
 
 // naiveSkillNames walks with os.ReadDir and extracts the frontmatter name of
@@ -165,11 +188,15 @@ func TestRunListSkills_Names_Differential(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "3 skills", res.Summary)
 
+	// The default listing is names-only: a header line, a blank, then one bare
+	// name per line, then the hint paragraph.
 	var got []string
 	for _, line := range strings.Split(res.Content, "\n") {
-		if name, ok := strings.CutPrefix(line, "### "); ok {
-			got = append(got, name)
+		name := strings.TrimSpace(line)
+		if name == "" || strings.HasPrefix(name, "describe_skill") || strings.HasSuffix(name, "skills:") {
+			continue
 		}
+		got = append(got, name)
 	}
 	assert.Equal(t, naiveSkillNames(t, dir), got)
 }

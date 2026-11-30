@@ -39,7 +39,8 @@ func TestParseHTTPOrSSEBodySkipsNotificationsForErrorResponse(t *testing.T) {
 	// still win over the earlier notification.
 	body := []byte(
 		"data: " + `{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info"}}` + "\n\n" +
-			"data: " + `{"jsonrpc":"2.0","id":7,"error":{"code":-32601,"message":"no such tool"}}` + "\n\n")
+			"data: " + `{"jsonrpc":"2.0","id":7,"error":{"code":-32601,"message":"no such tool"}}` + "\n\n",
+	)
 
 	rpc, err := parseHTTPOrSSEBody(body)
 	require.NoError(t, err)

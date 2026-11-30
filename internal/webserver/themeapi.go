@@ -1,12 +1,12 @@
 package webserver
 
 import (
-        "fmt"
-        "net/http"
-        "os"
-        "strings"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
 
-        "github.com/damien1141/a1/internal/project"
+	"github.com/damien1141/a1/internal/project"
 )
 
 // themeapi.go is the theme button's persistence (the chunk-8 follow-up the
@@ -36,30 +36,30 @@ import (
 
 // themePutJSON is the PUT body: one of "light", "dark", or "system".
 type themePutJSON struct {
-        Theme string `json:"theme"`
+	Theme string `json:"theme"`
 }
 
 // themeResponseJSON echoes the normalized choice so the client can confirm
 // what the file now says.
 type themeResponseJSON struct {
-        Theme string `json:"theme"`
+	Theme string `json:"theme"`
 }
 
 // parseThemeChoice maps the wire spelling onto the config key. dark is the
 // value web.dark_mode takes (nil = key absent = follow the OS); normalized
 // is the echo; ok is false only for a genuinely unknown spelling.
 func parseThemeChoice(s string) (dark *bool, normalized string, ok bool) {
-        switch strings.ToLower(strings.TrimSpace(s)) {
-        case "dark":
-                t := true
-                return &t, "dark", true
-        case "light":
-                f := false
-                return &f, "light", true
-        case "system", "":
-                return nil, "system", true
-        }
-        return nil, "", false
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "dark":
+		t := true
+		return &t, "dark", true
+	case "light":
+		f := false
+		return &f, "light", true
+	case "system", "":
+		return nil, "system", true
+	}
+	return nil, "", false
 }
 
 // handleSetTheme writes the choice to config.yaml. On success the project
@@ -68,27 +68,27 @@ func parseThemeChoice(s string) (dark *bool, normalized string, ok bool) {
 // and the only reader that matters (the next page serve) goes through
 // proj.Config(), which the reload refreshes.
 func (s *Server) handleSetTheme(w http.ResponseWriter, r *http.Request) {
-        if !s.requireProject(w) {
-                return
-        }
-        var req themePutJSON
-        if err := decodeBody(r, &req); err != nil {
-                writeStatus(w, http.StatusBadRequest, err.Error())
-                return
-        }
-        dark, normalized, ok := parseThemeChoice(req.Theme)
-        if !ok {
-                writeStatus(w, http.StatusBadRequest, "theme must be light, dark, or system")
-                return
-        }
-        if err := project.SetWebDarkMode(s.proj.Global(), dark); err != nil {
-                writeStatus(w, http.StatusInternalServerError, "save theme: "+err.Error())
-                return
-        }
-        if err := s.proj.LoadConfig(); err != nil {
-                // The write already landed; a reload failure must not read
-                // as a failed save. Log and answer with the choice.
-                fmt.Fprintf(os.Stderr, "web: reload config after theme save: %v\n", err)
-        }
-        writeJSON(w, http.StatusOK, themeResponseJSON{Theme: normalized})
+	if !s.requireProject(w) {
+		return
+	}
+	var req themePutJSON
+	if err := decodeBody(r, &req); err != nil {
+		writeStatus(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	dark, normalized, ok := parseThemeChoice(req.Theme)
+	if !ok {
+		writeStatus(w, http.StatusBadRequest, "theme must be light, dark, or system")
+		return
+	}
+	if err := project.SetWebDarkMode(s.proj.Global(), dark); err != nil {
+		writeStatus(w, http.StatusInternalServerError, "save theme: "+err.Error())
+		return
+	}
+	if err := s.proj.LoadConfig(); err != nil {
+		// The write already landed; a reload failure must not read
+		// as a failed save. Log and answer with the choice.
+		fmt.Fprintf(os.Stderr, "web: reload config after theme save: %v\n", err)
+	}
+	writeJSON(w, http.StatusOK, themeResponseJSON{Theme: normalized})
 }

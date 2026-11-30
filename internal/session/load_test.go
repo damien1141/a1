@@ -300,12 +300,18 @@ func TestListSessionsVaultPreview(t *testing.T) {
 	}
 	require.NoError(t, v.PutSession(row))
 	require.NoError(t, v.AppendSessionEntries([]vault.SessionEntryRow{
-		{SessionID: row.ID, Seq: 1, Kind: "header",
-			Payload: `{"type":"EntrySession","id":"vaultpreview1","timestamp":"t","cwd":"` + project + `"}`},
-		{SessionID: row.ID, Seq: 2, Kind: "message",
-			Payload: `{"type":"EntryMessage","message":{"role":"user","content":"vault preview please"}}`},
-		{SessionID: row.ID, Seq: 3, Kind: "message",
-			Payload: `{"type":"EntryMessage","message":{"role":"assistant","content":"ok"}}`},
+		{
+			SessionID: row.ID, Seq: 1, Kind: "header",
+			Payload: `{"type":"EntrySession","id":"vaultpreview1","timestamp":"t","cwd":"` + project + `"}`,
+		},
+		{
+			SessionID: row.ID, Seq: 2, Kind: "message",
+			Payload: `{"type":"EntryMessage","message":{"role":"user","content":"vault preview please"}}`,
+		},
+		{
+			SessionID: row.ID, Seq: 3, Kind: "message",
+			Payload: `{"type":"EntryMessage","message":{"role":"assistant","content":"ok"}}`,
+		},
 	}))
 
 	list, err := ListSessions(project)

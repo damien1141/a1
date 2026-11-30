@@ -1,12 +1,12 @@
 package matrix
 
 import (
-        "bytes"
-        "strings"
-        "unicode/utf8"
+	"bytes"
+	"strings"
+	"unicode/utf8"
 
-        "github.com/yuin/goldmark"
-        "github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
 )
 
 // mdToHTML is the reply renderer. GFM tables and strikethrough are on;
@@ -18,14 +18,14 @@ var mdToHTML = goldmark.New(goldmark.WithExtensions(extension.GFM))
 // A render failure (or empty output) falls back to "" — the client then
 // sends plain text only, never a broken bubble.
 func renderHTML(src string) string {
-        if strings.TrimSpace(src) == "" {
-                return ""
-        }
-        var buf bytes.Buffer
-        if err := mdToHTML.Convert([]byte(src), &buf); err != nil {
-                return ""
-        }
-        return buf.String()
+	if strings.TrimSpace(src) == "" {
+		return ""
+	}
+	var buf bytes.Buffer
+	if err := mdToHTML.Convert([]byte(src), &buf); err != nil {
+		return ""
+	}
+	return buf.String()
 }
 
 // maxChunkBytes bounds one Matrix message. The spec has no hard limit and
@@ -40,32 +40,32 @@ const maxChunkBytes = 3800
 // is an exact round trip); a line longer than the limit is hard-cut on a
 // rune boundary.
 func chunkMessage(s string) []string {
-        if len(s) <= maxChunkBytes {
-                return []string{s}
-        }
-        var chunks []string
-        for len(s) > maxChunkBytes {
-                cut := maxChunkBytes
-                if i := strings.LastIndexByte(s[:cut], '\n'); i >= 0 {
-                        // Include the newline in the chunk: concat(chunks) == s.
-                        cut = i + 1
-                } else if !utf8.RuneStart(s[cut]) {
-                        // Scan back to a rune boundary so no chunk splits a character
-                        // (CJK text is 3 bytes a rune; a naive byte cut corrupts it).
-                        for cut > 0 && !utf8.RuneStart(s[cut]) {
-                                cut--
-                        }
-                        if cut == 0 {
-                                cut = maxChunkBytes // pathological single rune > limit
-                        }
-                }
-                chunks = append(chunks, s[:cut])
-                s = s[cut:]
-        }
-        if len(s) > 0 {
-                chunks = append(chunks, s)
-        }
-        return chunks
+	if len(s) <= maxChunkBytes {
+		return []string{s}
+	}
+	var chunks []string
+	for len(s) > maxChunkBytes {
+		cut := maxChunkBytes
+		if i := strings.LastIndexByte(s[:cut], '\n'); i >= 0 {
+			// Include the newline in the chunk: concat(chunks) == s.
+			cut = i + 1
+		} else if !utf8.RuneStart(s[cut]) {
+			// Scan back to a rune boundary so no chunk splits a character
+			// (CJK text is 3 bytes a rune; a naive byte cut corrupts it).
+			for cut > 0 && !utf8.RuneStart(s[cut]) {
+				cut--
+			}
+			if cut == 0 {
+				cut = maxChunkBytes // pathological single rune > limit
+			}
+		}
+		chunks = append(chunks, s[:cut])
+		s = s[cut:]
+	}
+	if len(s) > 0 {
+		chunks = append(chunks, s)
+	}
+	return chunks
 }
 
 // stripReplyFallback removes a reply's quoted fallback. Clients composing
@@ -75,19 +75,19 @@ func chunkMessage(s string) []string {
 // its own words back. Non-reply bodies are returned untouched — a message
 // that legitimately starts with "> " (quoting code at the agent) keeps it.
 func stripReplyFallback(body string, isReply bool) string {
-        if !isReply {
-                return body
-        }
-        lines := strings.Split(body, "\n")
-        i := 0
-        for i < len(lines) && strings.HasPrefix(lines[i], "> ") {
-                i++
-        }
-        // Exactly one blank line separates quote from reply in the spec's
-        // fallback format; strip it, but never eat the reply's own leading
-        // blank lines beyond that one.
-        if i < len(lines) && strings.TrimSpace(lines[i]) == "" {
-                i++
-        }
-        return strings.Join(lines[i:], "\n")
+	if !isReply {
+		return body
+	}
+	lines := strings.Split(body, "\n")
+	i := 0
+	for i < len(lines) && strings.HasPrefix(lines[i], "> ") {
+		i++
+	}
+	// Exactly one blank line separates quote from reply in the spec's
+	// fallback format; strip it, but never eat the reply's own leading
+	// blank lines beyond that one.
+	if i < len(lines) && strings.TrimSpace(lines[i]) == "" {
+		i++
+	}
+	return strings.Join(lines[i:], "\n")
 }

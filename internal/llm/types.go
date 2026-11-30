@@ -109,6 +109,12 @@ type ModelConfig struct {
 	API     RouterType
 	// Think controls reasoning effort sent as reasoning_effort.
 	Think ThinkConfig
+	// Description is a human note on what this model is good at ("strong at Go
+	// refactors", "cheap and fast for file locating"). It is NOT sent to the
+	// model — it is the candidate text a role selector reads when choosing which
+	// model should handle a sub-agent's task. Empty means no guidance, and the
+	// selector then falls back to the static role mapping.
+	Description string
 }
 
 // Role identifies the participant in a chat message.

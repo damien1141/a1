@@ -32,20 +32,34 @@ func has(pattern string) func(string) bool {
 // naiveRules mirrors the documented trigger table in evaluation order.
 func naiveRules() []naiveRule {
 	return []naiveRule{
-		{has("context.WithValue"), "protected-zone", "tier-1",
-			"context.WithValue usage detected", "consider using typed context keys for better type safety"},
-		{has("context.Background()"), "recent-zone", "tier-1",
-			"context.Background() usage detected", "consider using context.WithTimeout for bounded operations"},
-		{func(l string) bool { return has("http.NewRequest")(l) && !has("WithContext")(l) },
-			"growth-gate", "tier-2", "HTTP request without context", "use http.NewRequestWithContext with a timeout"},
-		{func(l string) bool { return has("context.WithTimeout")(l) || has("context.WithDeadline")(l) },
-			"protected-zone", "tier-1", "bounded context detected", "protected zone: timeout discipline confirmed"},
-		{func(l string) bool { return has("cancel")(l) && has("defer")(l) },
-			"protected-zone", "tier-1", "cancellation cleanup detected", "protected zone: cancel discipline confirmed"},
-		{func(l string) bool { return has("io.ReadAll")(l) || has("ioutil.ReadAll")(l) },
-			"growth-gate", "tier-2", "unbounded read detected", "limit body reads or compress the result before adding to context"},
-		{func(l string) bool { return has("json.Marshal")(l) || has("json.MarshalIndent")(l) },
-			"growth-gate", "tier-2", "JSON serialization detected", "compress large payloads before adding to context"},
+		{
+			has("context.WithValue"), "protected-zone", "tier-1",
+			"context.WithValue usage detected", "consider using typed context keys for better type safety",
+		},
+		{
+			has("context.Background()"), "recent-zone", "tier-1",
+			"context.Background() usage detected", "consider using context.WithTimeout for bounded operations",
+		},
+		{
+			func(l string) bool { return has("http.NewRequest")(l) && !has("WithContext")(l) },
+			"growth-gate", "tier-2", "HTTP request without context", "use http.NewRequestWithContext with a timeout",
+		},
+		{
+			func(l string) bool { return has("context.WithTimeout")(l) || has("context.WithDeadline")(l) },
+			"protected-zone", "tier-1", "bounded context detected", "protected zone: timeout discipline confirmed",
+		},
+		{
+			func(l string) bool { return has("cancel")(l) && has("defer")(l) },
+			"protected-zone", "tier-1", "cancellation cleanup detected", "protected zone: cancel discipline confirmed",
+		},
+		{
+			func(l string) bool { return has("io.ReadAll")(l) || has("ioutil.ReadAll")(l) },
+			"growth-gate", "tier-2", "unbounded read detected", "limit body reads or compress the result before adding to context",
+		},
+		{
+			func(l string) bool { return has("json.Marshal")(l) || has("json.MarshalIndent")(l) },
+			"growth-gate", "tier-2", "JSON serialization detected", "compress large payloads before adding to context",
+		},
 	}
 }
 
@@ -56,7 +70,7 @@ var naiveSkipDirs = map[string]bool{
 
 // naiveFoldScan is the reference implementation: its own walk (WalkDir, not
 // Walk), its own .go filter, and the regexp trigger table above.
-func naiveFoldScan(t *testing.T, root string) (content string, detail string) {
+func naiveFoldScan(t *testing.T, root string) (content, detail string) {
 	t.Helper()
 	rules := naiveRules()
 	type entry struct {

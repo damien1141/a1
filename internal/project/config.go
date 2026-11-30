@@ -30,6 +30,9 @@ type Config struct {
 	Agents         AgentsConfig
 	SemanticSearch SemanticSearchConfig
 	Search         SearchConfig
+	Learning       LearningConfig
+	Compaction     CompactionConfig
+	Usage          UsageConfig
 	Jev            jev.Settings
 	Browser        BrowserConfig
 	Personal       PersonalConfig
@@ -311,10 +314,31 @@ type AgentsConfig struct {
 }
 
 // AgentsRoleModels maps sub-agent roles to configured model names.
+//
+// Explore/Review/Worker are the STATIC mapping and remain the fallback: a role
+// with a name here goes to that model unless the selector is enabled. Candidates
+// widens the choice for a role to several models, each described by its own
+// `models[].description`, so the decision model can pick per task ("this is a
+// narrow file-locate job" → the cheap fast model).
 type AgentsRoleModels struct {
 	Explore string `yaml:"explore"`
 	Review  string `yaml:"review"`
 	Worker  string `yaml:"worker"`
+	// Candidates, when non-empty for a role, is the pool the selector chooses
+	// from. Empty means "no choice to make" and the static field above applies
+	// with no model call at all — a one-entry list is not worth a round trip.
+	Candidates AgentsRoleCandidates `yaml:"candidates,omitempty"`
+	// SelectorEnabled turns the per-task model choice on. Nil means ON when a
+	// candidate pool exists (the pool is the opt-in), and the palette toggle flips
+	// this at runtime so a user can stop the extra call without editing config.
+	SelectorEnabled *bool `yaml:"selector_enabled,omitempty"`
+}
+
+// AgentsRoleCandidates lists candidate model names per role.
+type AgentsRoleCandidates struct {
+	Explore []string `yaml:"explore,omitempty"`
+	Review  []string `yaml:"review,omitempty"`
+	Worker  []string `yaml:"worker,omitempty"`
 }
 
 // SemanticSearchConfig controls the local semantic code search index.
@@ -330,6 +354,61 @@ type MemoryConfig struct {
 	// uses the decision-model chunk extractor; "consolidation" restores the
 	// previous behavior where one LLM completion per N turns did everything.
 	Extractor string `yaml:"extractor,omitempty"`
+	// CompletionNudge selects whether a decision model may re-open a finished turn
+	// it judges to be partial. Three values:
+	//
+	//   "" / "off" (default) — never nudge. The measured 8/10 with two
+	//       over-nudges is not worth an extra round trip by default on a surface
+	//       where the user already sees the answer.
+	//   "on" — nudge a partial-looking turn. Bounded by the same budget the
+	//       verification gate uses (two re-opens), so one wrong judgement costs at
+	//       most one extra round.
+	//   "log" — ask and record, nudge nothing.
+	//
+	// Default is OFF rather than on: the two errors the fixture measures are both
+	// over-nudges, and a nudge that fires on a finished turn is noise the user pays
+	// for directly. Turning it on is a preference, not a bug fix.
+	CompletionNudge string `yaml:"completion_nudge,omitempty"`
+
+	// DedupeBand selects what the decision model is allowed to do about an
+	// ambiguous cosine match. Three values:
+	//
+	//   "" / "merge" (default) — it may merge. A wrong merge can be undone by a
+	//       later pass, and the fixture measures ZERO wrong merges at 0.70.
+	//   "log" — ask, record, decide nothing. The observation mode.
+	//   "off" — never ask. No call, plain lexical threshold.
+	//
+	// The default is merge-only rather than symmetric: letting the model SPLIT a
+	// pair the threshold would have merged is the direction this fixture does not
+	// support, and it is also the direction whose failure (a duplicate) is
+	// recoverable anyway — so there is nothing to gain.
+	DedupeBand string `yaml:"dedupe_band,omitempty"`
+}
+
+// CompletionNudgeMode resolves the completion_nudge setting.
+func (c MemoryConfig) CompletionNudgeMode() string {
+	switch strings.ToLower(strings.TrimSpace(c.CompletionNudge)) {
+	case "on", "log", "off":
+		return strings.ToLower(strings.TrimSpace(c.CompletionNudge))
+	default:
+		return "off"
+	}
+}
+
+// DedupeBandMode resolves the dedupe_band setting.
+func (c MemoryConfig) DedupeBandMode() string {
+	switch strings.ToLower(strings.TrimSpace(c.DedupeBand)) {
+	case "merge", "off":
+		return strings.ToLower(strings.TrimSpace(c.DedupeBand))
+	case "", "log":
+		// Default is log, not merge. The added near-identical-distinct fixture case
+		// measured a real false positive: "decay probe number 5" vs "number 6" was
+		// merged, destroying a distinct stored fact. A wrong merge is irreversible
+		// in a way a missed merge is not, so the safe default is to observe.
+		return "log"
+	default:
+		return "log" // unknown value: do nothing rather than guess
+	}
 }
 
 // ExtractorEnabled reports whether the decision-model chunk extractor is the
@@ -478,6 +557,112 @@ func (c PersonalConfig) EnabledResolved() bool {
 		return false
 	}
 	return *c.Enabled
+}
+
+// LearningConfig controls the automatic learning loop: the background reviews
+// that distil turns into durable memories and write NEW SKILLS.
+//
+// Enabled is a pointer and nil means OFF. Configuring a skills directory is not
+// consent to have the harness write into it: before this section existed, the
+// loop was gated only on SkillPath != "", so every install with skills enabled
+// accumulated generated skills whether the user wanted them or not. Same
+// nil-means-off contract as personal.enabled.
+type LearningConfig struct {
+	Enabled *bool `yaml:"enabled,omitempty"`
+	// SkillsEnabled and MemoryEnabled narrow the master switch: a user may want
+	// memory reviews without the harness authoring new skills. Nil inherits
+	// Enabled, so the common case stays one key.
+	SkillsEnabled *bool `yaml:"skills_enabled,omitempty"`
+	MemoryEnabled *bool `yaml:"memory_enabled,omitempty"`
+	// IntervalTurns overrides the review cadence (default 10). Zero or negative
+	// keeps the default; it does not disable — Enabled does that.
+	IntervalTurns int `yaml:"interval_turns,omitempty"`
+}
+
+// EnabledResolved reports whether the learning loop may run at all.
+func (c LearningConfig) EnabledResolved() bool {
+	if c.Enabled == nil {
+		return false
+	}
+	return *c.Enabled
+}
+
+// SkillsResolved reports whether skill authoring may run: the master switch,
+// narrowed by skills_enabled when set.
+func (c LearningConfig) SkillsResolved() bool {
+	if !c.EnabledResolved() {
+		return false
+	}
+	if c.SkillsEnabled == nil {
+		return true
+	}
+	return *c.SkillsEnabled
+}
+
+// MemoryResolved reports whether memory reviews may run: the master switch,
+// narrowed by memory_enabled when set.
+func (c LearningConfig) MemoryResolved() bool {
+	if !c.EnabledResolved() {
+		return false
+	}
+	if c.MemoryEnabled == nil {
+		return true
+	}
+	return *c.MemoryEnabled
+}
+
+// CompactionConfig selects how context is reduced when the window fills.
+//
+// Mode is "jev" (default), "llm", or "off". It is a plain string so a typo is
+// reportable rather than silently coerced; the resolver falls back to the
+// previous behaviour (llm) when the decision model is unavailable, because a
+// config gap must never turn into a session that silently overflows.
+type CompactionConfig struct {
+	Mode string `yaml:"mode,omitempty"`
+}
+
+// ResolvedMode returns the configured mode name, defaulting to "jev".
+func (c CompactionConfig) ResolvedMode() string {
+	if m := strings.ToLower(strings.TrimSpace(c.Mode)); m != "" {
+		return m
+	}
+	return "jev"
+}
+
+// UsageConfig points at the provider whose spend and balance the surfaces show.
+//
+// The provider is the source of truth for money (see internal/usage): it reports
+// net cost with refunds applied and bills reasoning tokens outside totalTokens, so
+// a local token×price model would disagree with it in both directions.
+type UsageConfig struct {
+	// Provider is "nano-gpt" or "none". Empty means none.
+	Provider string `yaml:"provider,omitempty"`
+	// BaseURL overrides the provider default (for a proxy or a mirror).
+	BaseURL string `yaml:"base_url,omitempty"`
+	// APIKey is the credential for the usage endpoints. Empty falls back to the
+	// active model's key, which is the same credential in practice.
+	APIKey string `yaml:"api_key,omitempty"`
+	// RefreshSec is how often the snapshot refreshes. Zero uses the default.
+	RefreshSec int `yaml:"refresh_sec,omitempty"`
+	// MonthlyBudgetUsd, when set, gives the "used X of Y" readout a denominator.
+	// Absent leaves the balance as the only number, which is still useful.
+	MonthlyBudgetUsd float64 `yaml:"monthly_budget_usd,omitempty"`
+}
+
+// ResolvedProvider returns the provider name, defaulting to "none".
+func (c UsageConfig) ResolvedProvider() string {
+	if p := strings.ToLower(strings.TrimSpace(c.Provider)); p != "" {
+		return p
+	}
+	return "none"
+}
+
+// ResolvedRefreshSec returns the refresh interval in seconds.
+func (c UsageConfig) ResolvedRefreshSec() int {
+	if c.RefreshSec > 0 {
+		return c.RefreshSec
+	}
+	return 300
 }
 
 // UIConfig controls transcript presentation.
@@ -649,6 +834,12 @@ func parseConfigFile(path string) (*Config, error) {
 		}
 		if raw.Agents.Models != nil {
 			cfg.Agents.Models = AgentsRoleModels{
+				SelectorEnabled: raw.Agents.Models.SelectorEnabled,
+				Candidates: AgentsRoleCandidates{
+					Explore: trimAll(raw.Agents.Models.Candidates.Explore),
+					Review:  trimAll(raw.Agents.Models.Candidates.Review),
+					Worker:  trimAll(raw.Agents.Models.Candidates.Worker),
+				},
 				Explore: strings.TrimSpace(raw.Agents.Models.Explore),
 				Review:  strings.TrimSpace(raw.Agents.Models.Review),
 				Worker:  strings.TrimSpace(raw.Agents.Models.Worker),
@@ -687,6 +878,26 @@ func parseConfigFile(path string) (*Config, error) {
 			Profiles: append([]string(nil), raw.Browser.Profiles...),
 			Proxy:    strings.TrimSpace(raw.Browser.Proxy),
 			Headless: raw.Browser.Headless,
+		}
+	}
+	if raw.Usage != nil {
+		cfg.Usage = UsageConfig{
+			Provider:         strings.TrimSpace(raw.Usage.Provider),
+			BaseURL:          strings.TrimSpace(raw.Usage.BaseURL),
+			APIKey:           strings.TrimSpace(raw.Usage.APIKey),
+			RefreshSec:       raw.Usage.RefreshSec,
+			MonthlyBudgetUsd: raw.Usage.MonthlyBudgetUsd,
+		}
+	}
+	if raw.Compaction != nil {
+		cfg.Compaction = CompactionConfig{Mode: strings.TrimSpace(raw.Compaction.Mode)}
+	}
+	if raw.Learning != nil {
+		cfg.Learning = LearningConfig{
+			Enabled:       raw.Learning.Enabled,
+			SkillsEnabled: raw.Learning.SkillsEnabled,
+			MemoryEnabled: raw.Learning.MemoryEnabled,
+			IntervalTurns: raw.Learning.IntervalTurns,
 		}
 	}
 	if raw.Personal != nil {
@@ -828,6 +1039,9 @@ type fileConfig struct {
 	Agents         *agentsConfig         `yaml:"agents"`
 	SemanticSearch *semanticSearchConfig `yaml:"semantic_search"`
 	Search         *searchConfig         `yaml:"search"`
+	Learning       *learningConfig       `yaml:"learning"`
+	Compaction     *compactionConfig     `yaml:"compaction"`
+	Usage          *usageConfig          `yaml:"usage"`
 	Jev            *jevConfig            `yaml:"jev"`
 	Browser        *browserConfig        `yaml:"browser"`
 	Personal       *personalConfig       `yaml:"personal"`
@@ -867,6 +1081,25 @@ type agentsConfig struct {
 	// Enabled is a pointer so omitting the key keeps the default (on).
 	Enabled *bool             `yaml:"enabled"`
 	Models  *AgentsRoleModels `yaml:"models"`
+}
+
+type usageConfig struct {
+	Provider         string  `yaml:"provider"`
+	BaseURL          string  `yaml:"base_url"`
+	APIKey           string  `yaml:"api_key"`
+	RefreshSec       int     `yaml:"refresh_sec"`
+	MonthlyBudgetUsd float64 `yaml:"monthly_budget_usd"`
+}
+
+type compactionConfig struct {
+	Mode string `yaml:"mode"`
+}
+
+type learningConfig struct {
+	Enabled       *bool `yaml:"enabled"`
+	SkillsEnabled *bool `yaml:"skills_enabled"`
+	MemoryEnabled *bool `yaml:"memory_enabled"`
+	IntervalTurns int   `yaml:"interval_turns"`
 }
 
 type semanticSearchConfig struct {
@@ -1479,4 +1712,19 @@ func removeKey(parent *yaml.Node, key string) {
 			return
 		}
 	}
+}
+
+// trimAll trims every entry and drops blanks, so a candidate list never carries an
+// empty model name into a lookup.
+func trimAll(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if t := strings.TrimSpace(s); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
 }

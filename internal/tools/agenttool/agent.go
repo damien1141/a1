@@ -47,6 +47,11 @@ type AgentDeps struct {
 	WorkDir       func() string
 	Depth         int
 	FleetContract func() []string
+	// BudgetNotice, when set, returns a warning string about provider spend for
+	// the spawn to carry. It WARNS only — it never blocks or substitutes a
+	// cheaper model. Silently downgrading a user's configured model would produce
+	// a worse answer and say nothing about why.
+	BudgetNotice func() string
 }
 
 // AgentTools returns agent_spawn / list / wait / cancel. Depth comes from
@@ -153,13 +158,21 @@ Concurrency: at most %d sub-agents run at once; further spawns join a FIFO queue
 			if err != nil {
 				return tooldef.Result{}, err
 			}
-			body := mustJSON(map[string]any{
+			out := map[string]any{
 				"job_id":      info.ID,
 				"status":      info.Status,
 				"role":        info.Role,
 				"dir":         info.Dir,
 				"result_path": info.ResultPath,
-			})
+			}
+			// Spend warning rides on the result so the caller sees it at spawn
+			// time. Advisory only: the job already started.
+			if deps.BudgetNotice != nil {
+				if w := deps.BudgetNotice(); w != "" {
+					out["budget_warning"] = w
+				}
+			}
+			body := mustJSON(out)
 			return tooldef.Result{Content: body, Detail: roleDetail(string(info.Role), info.ID), Output: body}, nil
 		},
 	}

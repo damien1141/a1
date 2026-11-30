@@ -51,6 +51,8 @@ func TestByIDAndIDs(t *testing.T) {
 
 func TestValidateRejectsBadTask(t *testing.T) {
 	assert.Error(t, Task{ID: "x", Language: "go"}.Validate(), "no prompt/fixture/checks")
-	assert.Error(t, Task{ID: "x", Language: "go", Prompt: "p", Fixture: map[string]string{"a": "b"},
-		Checks: []string{"make-it-pass"}}.Validate(), "check id outside the grammar")
+	assert.Error(t, Task{
+		ID: "x", Language: "go", Prompt: "p", Fixture: map[string]string{"a": "b"},
+		Checks: []string{"make-it-pass"},
+	}.Validate(), "check id outside the grammar")
 }

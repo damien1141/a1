@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	cli "github.com/pulseaiclub/pli"
 
@@ -53,6 +54,49 @@ var evalReplayCommand = cli.Command{
 	},
 }
 
+// evalHistoryCommand reads back what golden runs have accumulated. The suite is
+// batched in practice — a free-tier key runs out partway through — so the useful
+// question is "where does the union of my runs stand", not "what did the last
+// invocation print".
+var evalHistoryCommand = cli.Command{
+	Name: "history",
+	Desc: "summarise stored golden-set results (latest per task)",
+	Long: `Reads the vault's eval_runs table and reports the latest result for each
+task. Runs compose: invoke the suite in --only chunks and this shows the whole
+picture, which a single invocation cannot when rate limits cut it short.`,
+	Flags: []cli.Flag{
+		cli.String("variant", "", "restrict to one variant (default: all)", ""),
+		cli.Bool("json", "", "emit JSON instead of a table"),
+	},
+}
+
+// runEvalHistory prints the accumulated golden-set report.
+func runEvalHistory(_ []string, f cli.Flags) error {
+	proj := project.GetDefaultProject()
+	_ = proj.LoadConfig()
+
+	v, err := vault.Boot(proj.Global().Root())
+	if err != nil {
+		return fmt.Errorf("a1 eval history: %w", err)
+	}
+	defer func() { _ = v.Close() }()
+
+	rep, err := eval.CheckHistory(v.DB(), strings.TrimSpace(f.String("variant")))
+	if err != nil {
+		return fmt.Errorf("a1 eval history: %w", err)
+	}
+	if f.Bool("json") {
+		b, err := json.MarshalIndent(rep, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(b))
+		return nil
+	}
+	fmt.Print(rep.String())
+	return nil
+}
+
 var evalGoldenCommand = cli.Command{
 	Name: "golden",
 	Desc: "run the pinned golden set against the configured model",
@@ -63,13 +107,16 @@ var evalGoldenCommand = cli.Command{
 		cli.Var("max-rounds", "", "N", "cap tool rounds per task", 0, parsePositiveInt),
 		cli.String("variant", "", "label for this run's configuration (eval_runs.variant)", "default"),
 		cli.String("dir", "", "base dir for workspaces and sessions (default: temp dir)", ""),
+		cli.Var("pace", "", "SECONDS", "wait between tasks; keeps a free tier under its rate limit (default: 0)", 0, parsePositiveInt),
+		cli.Var("retry-delay", "", "SECONDS", "backoff before re-trying a task that hit a rate limit (default: 0 = no retries)", 0, parsePositiveInt),
 	},
 }
 
 func init() {
 	evalReplayCommand.Run = runEvalReplay
 	evalGoldenCommand.Run = runEvalGolden
-	evalCommand.Add(&evalReplayCommand, &evalGoldenCommand)
+	evalHistoryCommand.Run = runEvalHistory
+	evalCommand.Add(&evalReplayCommand, &evalGoldenCommand, &evalHistoryCommand)
 }
 
 // runEval is the offline scorer: sessions + evidence receipts in, metrics
@@ -159,11 +206,13 @@ func runEvalGolden(_ []string, f cli.Flags) error {
 		}
 	}
 	report, err := eval.RunGolden(context.Background(), eval.GoldenOptions{
-		Only:      only,
-		Model:     strings.TrimSpace(f.String("model")),
-		MaxRounds: f.Int("max-rounds"),
-		Variant:   f.String("variant"),
-		BaseDir:   f.String("dir"),
+		Only:       only,
+		Model:      strings.TrimSpace(f.String("model")),
+		MaxRounds:  f.Int("max-rounds"),
+		Variant:    f.String("variant"),
+		BaseDir:    f.String("dir"),
+		Pace:       time.Duration(f.Int("pace")) * time.Second,
+		RetryDelay: time.Duration(f.Int("retry-delay")) * time.Second,
 	})
 	if errors.Is(err, eval.ErrNoModel) {
 		// Deliberate exit 0: CI without secrets must stay green; the notice

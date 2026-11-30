@@ -17,6 +17,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite" // driver name "sqlite"; FTS5 included; pure Go
+
+	"github.com/damien1141/a1/internal/debuglog"
 )
 
 // ---------- embeddings ----------
@@ -186,7 +188,7 @@ func Open(path string, emb Embedder, p Params) (*Store, error) {
 		db: db, ownsDB: true, emb: emb, params: p,
 		writes: make(chan writeOp, 256),
 		done:   make(chan struct{}),
-		Merge:  unionSentences,
+		Merge:  supersedingMerge,
 	}
 	s.wg.Add(2)
 	go s.writer()
@@ -206,6 +208,14 @@ func OpenIn(db *sql.DB, ns string, emb Embedder, p Params) (*Store, error) {
 	if ns == "" {
 		return nil, errors.New("memstore: OpenIn requires a namespace")
 	}
+	// The namespace is spliced into table names (mem_<ns>_memories), so a stray
+	// '-' or space is a SQL SYNTAX ERROR on the very first query rather than a
+	// clear failure. Production namespaces are sanitized by vault.PersonaNS, but
+	// asserting here means the next caller cannot ship the bug — the error names
+	// the offending character instead of surfacing as "near \"-\": syntax error".
+	if bad := firstUnsafeNSRune(ns); bad != 0 {
+		return nil, fmt.Errorf("memstore: namespace %q contains %q, which cannot appear in a table name", ns, bad)
+	}
 	if _, err := db.Exec(SchemaFor(ns)); err != nil {
 		return nil, err
 	}
@@ -213,7 +223,7 @@ func OpenIn(db *sql.DB, ns string, emb Embedder, p Params) (*Store, error) {
 		db: db, ns: ns, emb: emb, params: p,
 		writes: make(chan writeOp, 256),
 		done:   make(chan struct{}),
-		Merge:  unionSentences,
+		Merge:  supersedingMerge,
 	}
 	s.wg.Add(2)
 	go s.writer()
@@ -223,6 +233,21 @@ func OpenIn(db *sql.DB, ns string, emb Embedder, p Params) (*Store, error) {
 
 // table returns the namespaced name for one of the store's tables
 // ("memories", "rehearsals", "corrections", "memories_fts").
+// firstUnsafeNSRune returns the first character that may not appear in an
+// identifier, or 0 when the namespace is safe.
+func firstUnsafeNSRune(ns string) rune {
+	for _, r := range ns {
+		ok := r == '_' ||
+			(r >= 'a' && r <= 'z') ||
+			(r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9')
+		if !ok {
+			return r
+		}
+	}
+	return 0
+}
+
 func (s *Store) table(name string) string {
 	if s.ns == "" {
 		return name
@@ -393,7 +418,8 @@ func (s *Store) ftsLeg(query string) ([]int64, error) {
 
 func (s *Store) vecLeg(where string, args []any, q []float32) ([]int64, error) {
 	rows, err := s.db.Query(
-		fmt.Sprintf(`SELECT id, embed_model, embedding FROM %s WHERE `, s.table("memories"))+where, args...)
+		fmt.Sprintf(`SELECT id, embed_model, embedding FROM %s WHERE `, s.table("memories"))+where, args...,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -446,7 +472,8 @@ func (s *Store) reembedStale(ids []int64) {
 	for _, id := range ids {
 		var content string
 		if err := s.db.QueryRow(
-			fmt.Sprintf(`SELECT content FROM %s WHERE id=?`, s.table("memories")), id).Scan(&content); err != nil {
+			fmt.Sprintf(`SELECT content FROM %s WHERE id=?`, s.table("memories")), id,
+		).Scan(&content); err != nil {
 			continue
 		}
 		vs, err := s.emb.Embed(ctx, []string{content})
@@ -662,7 +689,8 @@ func (s *Store) recordRehearsals(ids []int64) {
 		}
 		for _, id := range ids {
 			if _, err := tx.Exec(
-				fmt.Sprintf(`INSERT OR IGNORE INTO %s(memory_id, at) VALUES(?,?)`, s.table("rehearsals")), id, ts); err != nil {
+				fmt.Sprintf(`INSERT OR IGNORE INTO %s(memory_id, at) VALUES(?,?)`, s.table("rehearsals")), id, ts,
+			); err != nil {
 				return err
 			}
 		}
@@ -727,7 +755,27 @@ func (s *Store) Insert(ctx context.Context, in NewTrace) (int64, bool, error) {
 	}
 
 	now := time.Now().UTC()
-	if best.id >= 0 && best.cos >= 0.90 {
+
+	// Ambiguous-similarity resolution. Cosine ≥ dedupeBandHigh merges, below
+	// dedupeBandLow stays distinct; the band in between is where paraphrases
+	// live and where a lexical number cannot decide. A decision model is asked
+	// there, and its answer only ever REFINES the threshold — an unconfigured,
+	// erroring, or indecisive model leaves the original behaviour untouched.
+	mergeBest := best.id >= 0 && best.cos >= dedupeBandHigh
+	mode := dedupeBandMode()
+	if mode != "off" && best.id >= 0 && inDedupeBand(best.cos) {
+		mergeBand, known := resolveDedupeBand(ctx, bandAskerFromEnv(), best.content, in.Content)
+		if dedupeBandLogging() || mode == "log" {
+			debuglog.Logf("%s", bandNote(best.cos, mergeBand, known))
+		}
+		// "log" asks and records but decides nothing, so a distribution can be
+		// gathered on real traffic without changing behaviour.
+		if known && mode == "merge" {
+			mergeBest = mergeBand
+		}
+	}
+
+	if mergeBest {
 		merged := s.Merge(best.content, in.Content)
 		mvs, err := s.emb.Embed(ctx, []string{merged})
 		if err != nil {
@@ -809,14 +857,18 @@ func (s *Store) Forget(ids ...int64) error {
 		if tx == nil {
 			return errors.New("memstore: tx unavailable")
 		}
+		// Children BEFORE the parent. rehearsals.memory_id carries
+		// REFERENCES memories(id), and a persona store runs on the vault handle
+		// where foreign_keys=1 — so deleting the parent first fails the constraint
+		// and the whole forget returns 500. Order is load-bearing, not cosmetic.
 		for _, id := range ids {
-			if _, err := tx.Exec(fmt.Sprintf(`DELETE FROM %s WHERE id=?`, s.table("memories")), id); err != nil {
-				return err
-			}
 			if _, err := tx.Exec(fmt.Sprintf(`DELETE FROM %s WHERE memory_id=?`, s.table("rehearsals")), id); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(fmt.Sprintf(`DELETE FROM %s WHERE memory_id=?`, s.table("corrections")), id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(fmt.Sprintf(`DELETE FROM %s WHERE id=?`, s.table("memories")), id); err != nil {
 				return err
 			}
 		}
@@ -835,6 +887,63 @@ func unionSentences(old, nw string) string {
 		}
 	}
 	return strings.Join(out, " ")
+}
+
+// supersedingMerge is unionSentences with one correction: when the new statement
+// directly contradicts the old one, the new one REPLACES it instead of being
+// appended.
+//
+// Why this exists: unionSentences is purely additive, so "the deploy target is
+// staging" followed by "the deploy target is production" merged into a note
+// claiming BOTH. The dedupe verdict there is correct — it IS the same fact — but
+// concatenation turns a correction into a contradiction. The fixture in
+// dedupe_fixture.go caught it.
+//
+// The replacement test is deliberately narrow. Only the same subject with a
+// different predicate counts (same leading words, different tail, one sentence
+// each). A wider rule would start dropping legitimate detail, and losing a real
+// fact is worse than carrying a stale one — the memory has a salience and an
+// expiry for the latter.
+func supersedingMerge(old, nw string) string {
+	if repl, ok := supersedePair(old, nw); ok {
+		return repl
+	}
+	return unionSentences(old, nw)
+}
+
+// supersedePair reports whether nw replaces old, returning the replacement.
+func supersedePair(old, nw string) (string, bool) {
+	oldSent := splitSentences(old)
+	newSent := splitSentences(nw)
+	if len(oldSent) != 1 || len(newSent) != 1 {
+		return "", false
+	}
+	o, n := strings.TrimSpace(oldSent[0]), strings.TrimSpace(newSent[0])
+	if o == "" || n == "" || strings.EqualFold(o, n) {
+		return "", false
+	}
+	ow, nw2 := strings.Fields(strings.ToLower(o)), strings.Fields(strings.ToLower(n))
+	if len(ow) < 2 || len(nw2) < 2 {
+		return "", false
+	}
+	// The signature of a correction is a shared PREFIX and a different FINAL
+	// token: "the port is 8080" / "the port is 9090". A shared prefix alone is not
+	// enough — "uses bun instead of npm" and "uses bun rather than npm because…"
+	// share their opening words but the second is additive, and treating it as a
+	// replacement would delete the original fact.
+	if len(ow) != len(nw2) {
+		return "", false
+	}
+	for i := 0; i < len(ow)-1; i++ {
+		if ow[i] != nw2[i] {
+			return "", false
+		}
+	}
+	// Every token but the last matches; the last must actually differ.
+	if ow[len(ow)-1] == nw2[len(nw2)-1] {
+		return "", false
+	}
+	return n, true
 }
 
 func splitSentences(s string) []string {

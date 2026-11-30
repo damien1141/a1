@@ -8,20 +8,15 @@ import (
 	"path/filepath"
 	"strings"
 	"text/template"
-
-	"github.com/damien1141/a1/internal/llm/skills"
 )
 
 var (
 	//go:embed system-prompt.tmpl
 	systemPromptTmpl string
-	//go:embed skills-prompt.tmpl
-	skillsPromptTmpl string
 	//go:embed mcp-prompt.tmpl
 	mcpPromptTmpl string
 
 	systemPrompt = template.Must(template.New("system").Parse(systemPromptTmpl))
-	skillsPrompt = template.Must(template.New("skills").Parse(skillsPromptTmpl))
 	mcpPrompt    = template.Must(template.New("mcp").Parse(mcpPromptTmpl))
 )
 
@@ -30,10 +25,6 @@ type systemData struct {
 	Workspace     string
 	AgentsEnabled bool
 	MaxConcurrent int // sub-agent concurrency cap (0 when agents disabled)
-}
-
-type skillsData struct {
-	Catalog string
 }
 
 type mcpData struct {
@@ -75,21 +66,6 @@ func execTmpl(t *template.Template, data any) string {
 		panic(fmt.Sprintf("%s prompt: %v", t.Name(), err))
 	}
 	return strings.TrimSpace(buf.String())
-}
-
-func skillsBlock(skillDir string) string {
-	if skillDir == "" {
-		return ""
-	}
-	list, err := skills.LoadSkills(skillDir)
-	if err != nil || len(list) == 0 {
-		return ""
-	}
-	catalog := strings.TrimSpace(skills.ToPromptMarkdown(list))
-	if catalog == "" {
-		return ""
-	}
-	return execTmpl(skillsPrompt, skillsData{Catalog: catalog})
 }
 
 func mcpBlock(serverNames []string) string {

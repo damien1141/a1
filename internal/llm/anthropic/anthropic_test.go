@@ -389,7 +389,7 @@ func TestStreamSendsCacheTTLBetaHeader_Positive(t *testing.T) {
 }
 
 func TestCompactOmitsCacheTTLBetaHeader_Negative(t *testing.T) {
-	var gotHeader = "sentinel"
+	gotHeader := "sentinel"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotHeader = r.Header.Get("anthropic-beta")
 		_, _ = w.Write([]byte(`{"content":[{"type":"text","text":"summary"}],"stop_reason":"end_turn"}`))

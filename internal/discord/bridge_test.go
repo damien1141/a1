@@ -184,7 +184,7 @@ func (g *fakeGateway) identifies() []map[string]any {
 }
 
 // beats returns the heartbeat count and whether any carried a sequence.
-func (g *fakeGateway) beats() (count int, withSeq int) {
+func (g *fakeGateway) beats() (count, withSeq int) {
 	for _, f := range g.clientFrames() {
 		var p payload
 		if json.Unmarshal([]byte(f), &p) != nil || p.Op != opHeartbeat {

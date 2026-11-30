@@ -1290,6 +1290,21 @@
               <span class="toggle-help" data-i18n="daaHelp">High risk. When enabled, the agent will not ask for confirmation.</span>
             </span>
           </label>
+          <div class="field field-half">
+            <label class="field-label" for="sandbox" data-i18n="sandboxLabel">Sandbox (bash)</label>
+            <div class="field-help" data-i18n="sandboxHelp">How bash is contained. Empty inherits the default. Example: bubblewrap.</div>
+            <input id="sandbox" type="text" placeholder="default" autocomplete="off">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="sandboxNetwork" data-i18n="sandboxNetLabel">Sandbox network</label>
+            <div class="field-help" data-i18n="sandboxNetHelp">Whether a sandboxed command may reach the network. Empty inherits the default.</div>
+            <input id="sandboxNetwork" type="text" placeholder="default" autocomplete="off">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="maxToolCalls" data-i18n="maxToolCallsLabel">Max tool calls per turn</label>
+            <div class="field-help" data-i18n="maxToolCallsHelp">0 means unlimited. Also settable at runtime with /maxtoolcalls.</div>
+            <input id="maxToolCalls" type="number" min="0" placeholder="unlimited" autocomplete="off">
+          </div>
         </div>
       </section>
 
@@ -1345,6 +1360,237 @@
             <label class="field-label" for="searchSearxngUrl" data-i18n="searchSearxngLabel">SearXNG base URL</label>
             <div class="field-help" data-i18n="searchSearxngHelp">Self-hosted SearXNG endpoint, e.g. http://127.0.0.1:8888. Leave empty to fall back to the built-in engines. The A1_SEARXNG_URL environment variable overrides this.</div>
             <input id="searchSearxngUrl" type="text" data-i18n-placeholder="searchSearxngPlaceholder" placeholder="http://127.0.0.1:8888" autocomplete="off">
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title" data-i18n="agentsHeading">Sub-agents</div>
+            <p class="panel-help" data-i18n="agentsHelp">Model routing for spawned sub-agents. A role with one model always uses it. A role with several lets the decision model pick per task, reading each model's description — set those in the model list.</p>
+          </div>
+        </div>
+        <div class="panel-body settings-fields">
+          <div class="field field-full">
+            <label class="field-label" data-i18n="agentsEnabledLabel">Sub-agents</label>
+            <div class="field-help" data-i18n="agentsEnabledHelp">Off disables the agent_spawn tools entirely.</div>
+            <input id="agentsEnabled" type="checkbox">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="agentsExplore" data-i18n="agentsExploreLabel">Explore model</label>
+            <div class="field-help">Read-only recon role.</div>
+            <input id="agentsExplore" type="text" placeholder="inherit" autocomplete="off">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="agentsReview" data-i18n="agentsReviewLabel">Review model</label>
+            <div class="field-help">Diff and quality checks.</div>
+            <input id="agentsReview" type="text" placeholder="inherit" autocomplete="off">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="agentsWorker" data-i18n="agentsWorkerLabel">Worker model</label>
+            <div class="field-help">Scoped edits with verification.</div>
+            <input id="agentsWorker" type="text" placeholder="inherit" autocomplete="off">
+          </div>
+          <div class="field field-full">
+            <label class="field-label" for="agentsCandidatesExplore" data-i18n="agentsCandLabel">Candidate pools</label>
+            <div class="field-help" data-i18n="agentsCandHelp">Comma-separated model names per role. Two or more means the decision model picks per task, using each model's description. Empty or one entry uses the fixed model above with no extra call.</div>
+            <input id="agentsCandidatesExplore" type="text" placeholder="explore: none" autocomplete="off">
+            <input id="agentsCandidatesReview" type="text" placeholder="review: none" autocomplete="off">
+            <input id="agentsCandidatesWorker" type="text" placeholder="worker: none" autocomplete="off">
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title" data-i18n="memoryHeading">Memory</div>
+            <p class="panel-help" data-i18n="memoryHelp">How memories are written. The extractor chunks a turn and asks the decision model what is durable; consolidation is the older one-completion-per-N-turns path.</p>
+          </div>
+        </div>
+        <div class="panel-body settings-fields">
+          <div class="field field-full">
+            <label class="field-label" for="memoryExtractor" data-i18n="memoryExtractorLabel">Write path</label>
+            <div class="field-help" data-i18n="memoryExtractorHelp">extractor (default) is the per-turn chunk extractor. consolidation restores the previous behaviour.</div>
+            <select id="memoryExtractor">
+              <option value="" data-i18n="memoryExtractorDefault">extractor — per-turn chunked extraction (default)</option>
+              <option value="consolidation" data-i18n="memoryExtractorConsol">consolidation — one completion every N turns</option>
+            </select>
+          </div>
+          <div class="field field-full">
+            <label class="field-label" for="memoryDedupeBand" data-i18n="memoryDedupeLabel">Similarity band</label>
+            <div class="field-help" data-i18n="memoryDedupeHelp">When two memories are only somewhat similar, a decision model can decide whether they are the same fact. merge lets it decide (default; measured with zero wrong merges). log asks and records but changes nothing. off never asks.</div>
+            <select id="memoryDedupeBand">
+              <option value="" data-i18n="memoryDedupeMerge">merge — let the model decide (default)</option>
+              <option value="log" data-i18n="memoryDedupeLog">log — ask and record, decide nothing</option>
+              <option value="off" data-i18n="memoryDedupeOff">off — never ask</option>
+            </select>
+          </div>
+          <div class="field field-full">
+            <label class="field-label" for="memoryCompletionNudge" data-i18n="memoryNudgeLabel">Unfinished-turn nudge</label>
+            <div class="field-help" data-i18n="memoryNudgeHelp">A decision model can spot a turn that stopped partway. On: it re-opens the turn once. Measured at 8/10 correct with no missed partials — but two in ten fire on finished turns, which costs you a round trip, so the default is off. log records verdicts without acting.</div>
+            <select id="memoryCompletionNudge">
+              <option value="" data-i18n="memoryNudgeOff">off — never nudge (default)</option>
+              <option value="on" data-i18n="memoryNudgeOn">on — re-open a partial-looking turn</option>
+              <option value="log" data-i18n="memoryNudgeLog">log — record verdicts, nudge nothing</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title" data-i18n="usageHeading">Usage &amp; spend</div>
+            <p class="panel-help" data-i18n="usageHelp">Show what this account has spent and what is left, in the TUI footer and the web sidebar. The provider reports the numbers — refunds and cached-read pricing are already applied, so no local price table is involved.</p>
+          </div>
+        </div>
+        <div class="panel-body settings-fields">
+          <div class="field field-full">
+            <label class="field-label" for="usageProvider" data-i18n="usageProviderLabel">Provider</label>
+            <div class="field-help" data-i18n="usageProviderHelp">none keeps every usage call off. nano-gpt reads its /v1/usage and /check-balance endpoints.</div>
+            <select id="usageProvider">
+              <option value="none" data-i18n="usageProviderNone">none — do not report spend</option>
+              <option value="nano-gpt" data-i18n="usageProviderNano">nano-gpt</option>
+            </select>
+          </div>
+          <div class="field field-full">
+            <label class="field-label" for="usageApiKey" data-i18n="usageApiKeyLabel">API key (optional)</label>
+            <div class="field-help" data-i18n="usageApiKeyHelp">Leave empty to reuse the active model's key — it is the same credential.</div>
+            <input id="usageApiKey" type="password" autocomplete="off">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="usageRefresh" data-i18n="usageRefreshLabel">Refresh (seconds)</label>
+            <div class="field-help" data-i18n="usageRefreshHelp">Default 300. The provider caches its own aggregates for up to 60s.</div>
+            <input id="usageRefresh" type="number" min="60" placeholder="300" autocomplete="off">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="usageBudget" data-i18n="usageBudgetLabel">Monthly budget (USD, optional)</label>
+            <div class="field-help" data-i18n="usageBudgetHelp">Gives the readout a denominator. The balance alone is still useful without it.</div>
+            <input id="usageBudget" type="number" min="0" step="0.01" autocomplete="off">
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title" data-i18n="bridgesHeading">Chat bridges</div>
+            <p class="panel-help" data-i18n="bridgesHelp">Drive the harness from another chat platform. Each bridge runs the web server in-process on an ephemeral loopback port and talks to it as a client, so the chat surface stays loopback-only. Leave a section empty to keep that bridge off.</p>
+          </div>
+        </div>
+        <div class="panel-body settings-fields">
+          <div class="field field-half">
+            <label class="field-label" for="matrixHomeserver">Matrix homeserver</label>
+            <div class="field-help">Client-server API base URL, e.g. https://matrix.org</div>
+            <input id="matrixHomeserver" type="text" placeholder="https://matrix.org" autocomplete="off">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="matrixRoom">Matrix room</label>
+            <div class="field-help">#alias:homeserver or !id:homeserver — joined at startup.</div>
+            <input id="matrixRoom" type="text" placeholder="#room:matrix.org" autocomplete="off">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="matrixUser">Matrix user</label>
+            <div class="field-help">Optional when an access token is set.</div>
+            <input id="matrixUser" type="text" autocomplete="off">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="matrixToken">Matrix access token</label>
+            <div class="field-help">Wins over password when both are set.</div>
+            <input id="matrixToken" type="password" autocomplete="off">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="matrixPassword">Matrix password</label>
+            <div class="field-help">Login fallback; the granted token is cached in the bridge state file.</div>
+            <input id="matrixPassword" type="password" autocomplete="off">
+          </div>
+
+          <div class="field field-half">
+            <label class="field-label" for="stoatToken">Stoat bot token</label>
+            <div class="field-help">Never cached to disk — config is its home.</div>
+            <input id="stoatToken" type="password" autocomplete="off">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="stoatChannel">Stoat channel</label>
+            <div class="field-help">The channel is the trust boundary.</div>
+            <input id="stoatChannel" type="text" autocomplete="off">
+          </div>
+
+          <div class="field field-half">
+            <label class="field-label" for="discordToken">Discord bot token</label>
+            <div class="field-help">A bot token, not an OAuth credential.</div>
+            <input id="discordToken" type="password" autocomplete="off">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="discordChannel">Discord channel</label>
+            <div class="field-help">Channel id the bridge listens on.</div>
+            <input id="discordChannel" type="text" autocomplete="off">
+          </div>
+          <div class="field field-half">
+            <label class="field-label" for="discordGateway">Discord gateway URL</label>
+            <div class="field-help">Override only for a proxy or self-hosted gateway. Empty uses Discord's.</div>
+            <input id="discordGateway" type="text" placeholder="default" autocomplete="off">
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title" data-i18n="compactionHeading">Compaction</div>
+            <p class="panel-help" data-i18n="compactionHelp">What happens when the context window fills. All three modes keep your history on disk — this only decides what the model carries forward.</p>
+          </div>
+        </div>
+        <div class="panel-body settings-fields">
+          <div class="field field-full">
+            <label class="field-label" for="compactionMode" data-i18n="compactionModeLabel">Mode</label>
+            <div class="field-help" data-i18n="compactionModeHelp">jev: a decision model picks which earlier chunks are safe to drop, verbatim (cheapest, default). llm: a model writes a prose summary of the dropped history. off: never compact — the context will eventually overflow.</div>
+            <select id="compactionMode">
+              <option value="jev" data-i18n="compactionModeJev">jev — decision model picks what to keep (default)</option>
+              <option value="llm" data-i18n="compactionModeLlm">llm — write a prose summary</option>
+              <option value="off" data-i18n="compactionModeOff">off — never compact</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title" data-i18n="learningHeading">Auto-learning</div>
+            <p class="panel-help" data-i18n="learningHelp">Background reviews that distil finished turns into durable memories and author new skills. Off unless you turn it on: having a skills directory configured is not the same as wanting the harness to write into it.</p>
+          </div>
+        </div>
+        <div class="panel-body toggle-list">
+          <label class="toggle-row">
+            <input id="learningEnabled" type="checkbox">
+            <span>
+              <span class="toggle-title" data-i18n="learningEnabledTitle">Enable auto-learning</span>
+              <span class="toggle-help" data-i18n="learningEnabledHelp">Master switch. Off by default.</span>
+            </span>
+          </label>
+        </div>
+        <div class="panel-body toggle-list" id="learningNarrow">
+          <label class="toggle-row">
+            <input id="learningSkills" type="checkbox">
+            <span>
+              <span class="toggle-title" data-i18n="learningSkillsTitle">Author new skills</span>
+              <span class="toggle-help" data-i18n="learningSkillsHelp">Let reviews write new skills into the skills directory. Turn this off to keep memory reviews while leaving the skill set fixed.</span>
+            </span>
+          </label>
+          <label class="toggle-row">
+            <input id="learningMemory" type="checkbox">
+            <span>
+              <span class="toggle-title" data-i18n="learningMemoryTitle">Save memories</span>
+              <span class="toggle-help" data-i18n="learningMemoryHelp">Let reviews distil turns into durable memories.</span>
+            </span>
+          </label>
+          <div class="field field-full">
+            <label class="field-label" for="learningInterval" data-i18n="learningIntervalLabel">Review every N turns</label>
+            <div class="field-help" data-i18n="learningIntervalHelp">Default 10. Leave empty for the default; zero does not disable — use the master switch.</div>
+            <input id="learningInterval" type="number" min="1" placeholder="10" autocomplete="off">
           </div>
         </div>
       </section>
@@ -1682,6 +1928,12 @@ const I18N = {
     askTimeoutPlaceholder: "e.g. 120",
     wowTitle: "Workspace-only writes",
     wowHelp: "Block writes outside the current project directory.",
+    maxToolCallsLabel: "Max tool calls per turn",
+    maxToolCallsHelp: "0 means unlimited. Also settable at runtime with /maxtoolcalls.",
+    sandboxLabel: "Sandbox (bash)",
+    sandboxHelp: "How bash is contained. Empty inherits the default. Example: bubblewrap.",
+    sandboxNetLabel: "Sandbox network",
+    sandboxNetHelp: "Whether a sandboxed command may reach the network. Empty inherits the default.",
     daaTitle: "Skip all permission checks",
     daaHelp: "High risk. When enabled, the agent will not ask for confirmation.",
     rulesHeading: "Tool rules",
@@ -1734,6 +1986,12 @@ const I18N = {
     apiKey: "API Key",
     apiKeyHelp: "Hidden by default; click Show to reveal temporarily.",
     apiKeyPlaceholder: "Enter API key",
+    apiKeysLabel: "Extra API keys",
+    apiKeysHelp: "Comma-separated. Rotated in alongside the primary key when the provider rate-limits or rejects it. Leave empty for single-key use.",
+    apiKeysPlaceholder: "sk-..., sk-...",
+    modelDescription: "Description",
+    modelDescriptionHelp: "What this model is good at. A sub-agent role with several candidates reads this to pick one per task; it is never sent to the model.",
+    modelDescriptionPlaceholder: "e.g. cheap and fast for file locating",
     thinkLevel: "Thinking level",
     thinkLevelHelp: "Maps to provider reasoning settings. off disables thinking.",
     thinkUnset: "(default)",
@@ -1787,6 +2045,62 @@ const I18N = {
     validatePositiveInt: "{label} must be an integer greater than 0.",
     validateContextLabel: "Model {n} context window",
     validateAskTimeoutLabel: "Approval timeout",
+    agentsHeading: "Sub-agents",
+    agentsHelp: "Model routing for spawned sub-agents. A role with one model always uses it. A role with several lets the decision model pick per task, reading each model's description — set those in the model list.",
+    agentsEnabledLabel: "Sub-agents",
+    agentsEnabledHelp: "Off disables the agent_spawn tools entirely.",
+    agentsExploreLabel: "Explore model",
+    agentsReviewLabel: "Review model",
+    agentsWorkerLabel: "Worker model",
+    agentsCandLabel: "Candidate pools",
+    agentsCandHelp: "Comma-separated model names per role. Two or more means the decision model picks per task, using each model's description. Empty or one entry uses the fixed model above with no extra call.",
+    memoryHeading: "Memory",
+    memoryHelp: "How memories are written. The extractor chunks a turn and asks the decision model what is durable; consolidation is the older one-completion-per-N-turns path.",
+    memoryExtractorLabel: "Write path",
+    memoryExtractorHelp: "extractor (default) is the per-turn chunk extractor. consolidation restores the previous behaviour.",
+    memoryExtractorDefault: "extractor — per-turn chunked extraction (default)",
+    memoryExtractorConsol: "consolidation — one completion every N turns",
+    memoryDedupeLabel: "Similarity band",
+    memoryDedupeHelp: "When two memories are only somewhat similar, a decision model can decide whether they are the same fact. merge lets it decide (default; measured with zero wrong merges). log asks and records but changes nothing. off never asks.",
+    memoryDedupeMerge: "merge — let the model decide (default)",
+    memoryDedupeLog: "log — ask and record, decide nothing",
+    memoryDedupeOff: "off — never ask",
+    memoryNudgeLabel: "Unfinished-turn nudge",
+    memoryNudgeHelp: "A decision model can spot a turn that stopped partway. On: it re-opens the turn once. Measured at 8/10 correct with no missed partials — but two in ten fire on finished turns, which costs you a round trip, so the default is off. log records verdicts without acting.",
+    memoryNudgeOff: "off — never nudge (default)",
+    memoryNudgeOn: "on — re-open a partial-looking turn",
+    memoryNudgeLog: "log — record verdicts, nudge nothing",
+    bridgesHeading: "Chat bridges",
+    bridgesHelp: "Drive the harness from another chat platform. Each bridge runs the web server in-process on an ephemeral loopback port and talks to it as a client, so the chat surface stays loopback-only. Leave a section empty to keep that bridge off.",
+    usageHeading: "Usage & spend",
+    usageHelp: "Show what this account has spent and what is left, in the TUI footer and the web sidebar. The provider reports the numbers — refunds and cached-read pricing are already applied, so no local price table is involved.",
+    usageProviderLabel: "Provider",
+    usageProviderHelp: "none keeps every usage call off. nano-gpt reads its /v1/usage and /check-balance endpoints.",
+    usageProviderNone: "none — do not report spend",
+    usageProviderNano: "nano-gpt",
+    usageApiKeyLabel: "API key (optional)",
+    usageApiKeyHelp: "Leave empty to reuse the active model's key — it is the same credential.",
+    usageRefreshLabel: "Refresh (seconds)",
+    usageRefreshHelp: "Default 300. The provider caches its own aggregates for up to 60s.",
+    usageBudgetLabel: "Monthly budget (USD, optional)",
+    usageBudgetHelp: "Gives the readout a denominator. The balance alone is still useful without it.",
+    compactionHeading: "Compaction",
+    compactionHelp: "What happens when the context window fills. All three modes keep your history on disk — this only decides what the model carries forward.",
+    compactionModeLabel: "Mode",
+    compactionModeHelp: "jev: a decision model picks which earlier chunks are safe to drop, verbatim (cheapest, default). llm: a model writes a prose summary of the dropped history. off: never compact — the context will eventually overflow.",
+    compactionModeJev: "jev — decision model picks what to keep (default)",
+    compactionModeLlm: "llm — write a prose summary",
+    compactionModeOff: "off — never compact",
+    learningHeading: "Auto-learning",
+    learningHelp: "Background reviews that distil finished turns into durable memories and author new skills. Off unless you turn it on: having a skills directory configured is not the same as wanting the harness to write into it.",
+    learningEnabledTitle: "Enable auto-learning",
+    learningEnabledHelp: "Master switch. Off by default.",
+    learningSkillsTitle: "Author new skills",
+    learningSkillsHelp: "Let reviews write new skills into the skills directory. Turn this off to keep memory reviews while leaving the skill set fixed.",
+    learningMemoryTitle: "Save memories",
+    learningMemoryHelp: "Let reviews distil turns into durable memories.",
+    learningIntervalLabel: "Review every N turns",
+    learningIntervalHelp: "Default 10. Leave empty for the default; zero does not disable — use the master switch.",
     searchHeading: "Web search",
     searchHelp: "The fetch tool's search backends. SearXNG is a self-hosted metasearch engine; pointing at one avoids scraping search result pages.",
     searchSearxngLabel: "SearXNG base URL",
@@ -2085,10 +2399,18 @@ const dirty = {
   askTimeout: false,
   wow: false,
   daa: false,
+  sandbox: false,
+  tools: false,
   skillPath: false,
   bash: false,
   semantic: false,
   search: false,
+  learning: false,
+  compaction: false,
+  usage: false,
+  memory: false,
+  bridges: false,
+  agents: false,
   jev: false,
   browser: false,
   personal: false,
@@ -2544,6 +2866,24 @@ function addModelRow(model) {
     type: "checkbox",
     "aria-label": t("personalWriteLabel"),
   });
+  // Extra keys for key rotation: comma-separated, unioned with the primary key.
+  const apiKeys = el("input", {
+    id: "model-apikeys-" + id,
+    type: "text",
+    placeholder: t("apiKeysPlaceholder"),
+    autocomplete: "off",
+  });
+  apiKeys.addEventListener("input", () => markDirty("models"));
+
+  // Description: read by the sub-agent role selector as the reason to pick this
+  // model for a task. Never sent to the model itself.
+  const description = el("input", {
+    id: "model-description-" + id,
+    type: "text",
+    placeholder: t("modelDescriptionPlaceholder"),
+    autocomplete: "off",
+  });
+  description.addEventListener("input", () => markDirty("models"));
   const def = el("input", { type: "radio", name: "default-model" });
   const fetchButton = el("button", {
     type: "button",
@@ -2629,6 +2969,8 @@ function addModelRow(model) {
   if (value.contextWindow) context.value = value.contextWindow;
   if (value.imageEnabled) image.checked = true;
   if (value.thinkEnabled != null) thinkEnabled.checked = value.thinkEnabled;
+  if (Array.isArray(value.apiKeys)) apiKeys.value = value.apiKeys.join(", ");
+  if (value.description) description.value = value.description;
   if (value.personalRead) personalRead.checked = true;
   if (value.personalWrite) personalWrite.checked = true;
   if (value.default || (!model && modelRows.length === 0)) def.checked = true;
@@ -2649,6 +2991,8 @@ function addModelRow(model) {
     origImageEnabled: value.imageEnabled != null ? value.imageEnabled : null,
     thinkEnabledTouched: false,
     origThinkEnabled: value.thinkEnabled != null ? value.thinkEnabled : null,
+    apiKeys,
+    description,
     personalRead,
     personalWrite,
     personalReadTouched: false,
@@ -2696,6 +3040,8 @@ function addModelRow(model) {
     field("apiKey", "apiKeyHelp", keyShell, "field-key", key.id),
     field("thinkLevel", "thinkLevelHelp", think, "field-think", think.id),
     field("thinkEnabled", "thinkEnabledHelp", thinkEnabled, "field-think-enabled", thinkEnabled.id),
+    field("modelDescription", "modelDescriptionHelp", description, "field-description", description.id),
+    field("apiKeysLabel", "apiKeysHelp", apiKeys, "field-apikeys", apiKeys.id),
     field("contextWindow", "contextWindowHelp", context, "field-context", context.id, "tokens"),
     field("imageEnabled", "imageEnabledHelp", image, "field-image", image.id),
     field("personalReadLabel", "personalReadHelp", personalRead, "field-personal-read", personalRead.id),
@@ -2817,6 +3163,15 @@ function validatePositiveInteger(input, label) {
   return true;
 }
 
+// splitList turns a comma-separated field into a trimmed array, dropping blanks.
+// Returns null rather than [] so an empty field omits the key entirely instead of
+// writing an empty list — the two mean the same thing to the resolver, but null
+// keeps the saved YAML clean.
+function splitList(text) {
+  const parts = String(text || "").split(",").map(p => p.trim()).filter(Boolean);
+  return parts.length ? parts : null;
+}
+
 function readOptionalInteger(input) {
   return input.value.trim() ? Number(input.value) : null;
 }
@@ -2889,6 +3244,9 @@ async function load(messageKey, expectedVersion) {
     $("askTimeout").value = permissions.askTimeoutSec != null ? permissions.askTimeoutSec : 120;
     $("wow").checked = permissions.workspaceOnlyWrites != null ? permissions.workspaceOnlyWrites : true;
     $("daa").checked = permissions.dangerouslyAllowAll != null ? permissions.dangerouslyAllowAll : false;
+    $("sandbox").value = permissions.sandbox || "";
+    $("sandboxNetwork").value = permissions.sandboxNetwork || "";
+    $("maxToolCalls").value = (doc.tools && doc.tools.maxToolCalls) || "";
 
     const bash = permissions.bash || {};
     $("bashOn").checked = !!permissions.bash;
@@ -2904,6 +3262,53 @@ async function load(messageKey, expectedVersion) {
     $("semanticOllamaBaseUrl").value = semantic.ollamaBaseUrl || "";
     $("semanticEmbeddingModel").value = semantic.embeddingModel || "";
     $("semanticFields").hidden = !$("semanticEnabled").checked;
+
+    const agents = doc.agents || {};
+    const agentsModels = agents.models || {};
+    const agentsCands = agentsModels.candidates || {};
+    $("agentsEnabled").checked = agents.enabled !== false;
+    $("agentsExplore").value = agentsModels.explore || "";
+    $("agentsReview").value = agentsModels.review || "";
+    $("agentsWorker").value = agentsModels.worker || "";
+    const joinList = (a) => Array.isArray(a) ? a.join(", ") : "";
+    $("agentsCandidatesExplore").value = joinList(agentsCands.explore);
+    $("agentsCandidatesReview").value = joinList(agentsCands.review);
+    $("agentsCandidatesWorker").value = joinList(agentsCands.worker);
+
+    const memory = doc.memory || {};
+    $("memoryExtractor").value = memory.extractor || "";
+    $("memoryDedupeBand").value = memory.dedupeBand || "";
+    $("memoryCompletionNudge").value = memory.completionNudge || "";
+
+    const matrix = doc.matrix || {};
+    $("matrixHomeserver").value = matrix.homeserver || "";
+    $("matrixRoom").value = matrix.room || "";
+    $("matrixUser").value = matrix.user || "";
+    $("matrixToken").value = matrix.accessToken || "";
+    $("matrixPassword").value = matrix.password || "";
+    const stoat = doc.stoat || {};
+    $("stoatToken").value = stoat.token || "";
+    $("stoatChannel").value = stoat.channel || "";
+    const discord = doc.discord || {};
+    $("discordToken").value = discord.token || "";
+    $("discordChannel").value = discord.channel || "";
+    $("discordGateway").value = discord.gateway || "";
+
+    const usageCfg = doc.usage || {};
+    $("usageProvider").value = usageCfg.provider || "none";
+    $("usageApiKey").value = usageCfg.apiKey || "";
+    $("usageRefresh").value = usageCfg.refreshSec || "";
+    $("usageBudget").value = usageCfg.monthlyBudgetUsd != null ? usageCfg.monthlyBudgetUsd : "";
+
+    const compaction = doc.compaction || {};
+    $("compactionMode").value = compaction.mode || "jev";
+
+    const learning = doc.learning || {};
+    $("learningEnabled").checked = !!learning.enabled;
+    $("learningSkills").checked = learning.enabled ? (learning.skillsEnabled !== false) : false;
+    $("learningMemory").checked = learning.enabled ? (learning.memoryEnabled !== false) : false;
+    $("learningInterval").value = learning.intervalTurns || "";
+    $("learningNarrow").hidden = !$("learningEnabled").checked;
 
     const search = doc.search || {};
     $("searchSearxngUrl").value = search.searxngUrl || "";
@@ -2959,6 +3364,8 @@ function buildPayload() {
   const payload = {
     models: modelRows.map(row => ({
       name: row.name.value.trim(),
+      description: row.description.value.trim() || null,
+      apiKeys: splitList(row.apiKeys.value),
       apiKey: row.key.value.trim(),
       baseUrl: row.base.value.trim(),
       api: row.api.value.trim() || null,
@@ -2972,18 +3379,71 @@ function buildPayload() {
       default: row.def.checked,
     })),
     skillPath: dirty.skillPath ? ($("skillPath").value.trim() || null) : (orig && orig.skillPath != null ? orig.skillPath : null),
-    agents: orig && orig.agents != null ? orig.agents : null,
+    agents: dirty.agents ? {
+      enabled: $("agentsEnabled").checked,
+      models: {
+        explore: $("agentsExplore").value.trim() || null,
+        review: $("agentsReview").value.trim() || null,
+        worker: $("agentsWorker").value.trim() || null,
+        candidates: {
+          explore: splitList($("agentsCandidatesExplore").value),
+          review: splitList($("agentsCandidatesReview").value),
+          worker: splitList($("agentsCandidatesWorker").value),
+        },
+      },
+    } : (orig && orig.agents != null ? orig.agents : null),
     permissions: {
       mode: dirty.mode ? $("mode").value : (permissions.mode != null ? permissions.mode : null),
       workspaceOnlyWrites: dirty.wow ? $("wow").checked : (permissions.workspaceOnlyWrites != null ? permissions.workspaceOnlyWrites : null),
       askTimeoutSec: dirty.askTimeout ? (readOptionalInteger($("askTimeout")) || null) : (permissions.askTimeoutSec != null ? permissions.askTimeoutSec : null),
       dangerouslyAllowAll: dirty.daa ? $("daa").checked : (permissions.dangerouslyAllowAll != null ? permissions.dangerouslyAllowAll : null),
+      sandbox: $("sandbox").value.trim() || null,
+      sandboxNetwork: $("sandboxNetwork").value.trim() || null,
     },
+    tools: dirty.tools ? {
+      maxToolCalls: readOptionalInteger($("maxToolCalls")),
+    } : (orig && orig.tools != null ? orig.tools : null),
     semanticSearch: dirty.semantic ? {
       enabled: $("semanticEnabled").checked,
       ollamaBaseUrl: $("semanticOllamaBaseUrl").value.trim() || null,
       embeddingModel: $("semanticEmbeddingModel").value.trim() || null,
     } : (orig && orig.semanticSearch != null ? orig.semanticSearch : null),
+    memory: dirty.memory ? {
+      extractor: $("memoryExtractor").value || null,
+      dedupeBand: $("memoryDedupeBand").value || null,
+      completionNudge: $("memoryCompletionNudge").value || null,
+    } : (orig && orig.memory != null ? orig.memory : null),
+    matrix: dirty.bridges ? {
+      homeserver: $("matrixHomeserver").value.trim() || null,
+      room: $("matrixRoom").value.trim() || null,
+      user: $("matrixUser").value.trim() || null,
+      accessToken: $("matrixToken").value.trim() || null,
+      password: $("matrixPassword").value.trim() || null,
+    } : (orig && orig.matrix != null ? orig.matrix : null),
+    stoat: dirty.bridges ? {
+      token: $("stoatToken").value.trim() || null,
+      channel: $("stoatChannel").value.trim() || null,
+    } : (orig && orig.stoat != null ? orig.stoat : null),
+    discord: dirty.bridges ? {
+      token: $("discordToken").value.trim() || null,
+      channel: $("discordChannel").value.trim() || null,
+      gateway: $("discordGateway").value.trim() || null,
+    } : (orig && orig.discord != null ? orig.discord : null),
+    usage: dirty.usage ? {
+      provider: $("usageProvider").value,
+      apiKey: $("usageApiKey").value.trim() || null,
+      refreshSec: readOptionalInteger($("usageRefresh")) || null,
+      monthlyBudgetUsd: parseFloat($("usageBudget").value) || null,
+    } : (orig && orig.usage != null ? orig.usage : null),
+    compaction: dirty.compaction ? {
+      mode: $("compactionMode").value,
+    } : (orig && orig.compaction != null ? orig.compaction : null),
+    learning: dirty.learning ? {
+      enabled: $("learningEnabled").checked,
+      skillsEnabled: $("learningSkills").checked,
+      memoryEnabled: $("learningMemory").checked,
+      intervalTurns: readOptionalInteger($("learningInterval")) || null,
+    } : (orig && orig.learning != null ? orig.learning : null),
     search: dirty.search ? {
       searxngUrl: $("searchSearxngUrl").value.trim() || null,
     } : (orig && orig.search != null ? orig.search : null),
@@ -3086,6 +3546,29 @@ $("semanticOllamaBaseUrl").addEventListener("input", () => markDirty("semantic")
 $("semanticEmbeddingModel").addEventListener("input", () => markDirty("semantic"));
 // Web search (search: section). SearXNG is the fetch tool's primary engine.
 $("searchSearxngUrl").addEventListener("input", () => markDirty("search"));
+$("compactionMode").addEventListener("change", () => markDirty("compaction"));
+$("memoryExtractor").addEventListener("change", () => markDirty("memory"));
+$("memoryDedupeBand").addEventListener("change", () => markDirty("memory"));
+$("memoryCompletionNudge").addEventListener("change", () => markDirty("memory"));
+for (const id of ["agentsExplore","agentsReview","agentsWorker","agentsCandidatesExplore","agentsCandidatesReview","agentsCandidatesWorker"]) {
+  $(id).addEventListener("input", () => markDirty("agents"));
+}
+$("agentsEnabled").addEventListener("change", () => markDirty("agents"));
+for (const id of ["matrixHomeserver","matrixRoom","matrixUser","matrixToken","matrixPassword","stoatToken","stoatChannel","discordToken","discordChannel","discordGateway"]) {
+  $(id).addEventListener("input", () => markDirty("bridges"));
+}
+$("usageProvider").addEventListener("change", () => markDirty("usage"));
+$("usageApiKey").addEventListener("input", () => markDirty("usage"));
+$("usageRefresh").addEventListener("input", () => markDirty("usage"));
+$("usageBudget").addEventListener("input", () => markDirty("usage"));
+$("learningEnabled").addEventListener("change", () => {
+  // The narrowed switches only matter when the master is on.
+  $("learningNarrow").hidden = !$("learningEnabled").checked;
+  markDirty("learning");
+});
+$("learningSkills").addEventListener("change", () => markDirty("learning"));
+$("learningMemory").addEventListener("change", () => markDirty("learning"));
+$("learningInterval").addEventListener("input", () => markDirty("learning"));
 
 // JEV decision model — provider select drives the conditional fields; the
 // two model inputs both write the shared jev.model key on save (whichever

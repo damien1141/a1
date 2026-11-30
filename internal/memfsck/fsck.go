@@ -165,7 +165,8 @@ func scanFiles(root string) ([]fileEntry, []string) {
 	if len(entries) > MaxFiles {
 		warns = append(warns, fmt.Sprintf(
 			"memory dir capped at %d files (newest kept, %d dropped)",
-			MaxFiles, len(entries)-MaxFiles))
+			MaxFiles, len(entries)-MaxFiles,
+		))
 		entries = entries[:MaxFiles]
 	}
 	for i := range entries {
@@ -263,13 +264,15 @@ func enforceCaps(b []byte) ([]byte, []string) {
 	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
 	if len(lines) > MaxIndexLines {
 		warns = append(warns, fmt.Sprintf(
-			"memory index truncated to %d lines (was %d)", MaxIndexLines, len(lines)))
+			"memory index truncated to %d lines (was %d)", MaxIndexLines, len(lines),
+		))
 		b = []byte(strings.Join(lines[:MaxIndexLines], "\n") + "\n")
 	}
 	if len(b) > MaxIndexBytes {
 		warns = append(warns, fmt.Sprintf(
 			"memory index truncated to %d bytes (was %d) — long lines are the usual culprit",
-			MaxIndexBytes, len(b)))
+			MaxIndexBytes, len(b),
+		))
 		b = b[:MaxIndexBytes]
 		if i := bytes.LastIndexByte(b, '\n'); i >= 0 {
 			b = b[:i+1]

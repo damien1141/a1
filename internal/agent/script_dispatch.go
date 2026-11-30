@@ -48,7 +48,8 @@ func (e *Executor) DispatchScript(ctx context.Context, toolName string, args jso
 	if !found {
 		return fmt.Sprintf(
 			"tool '%s' is not available in this session. Available: %s",
-			toolName, strings.Join(e.registryNames(), ", ")), false
+			toolName, strings.Join(e.registryNames(), ", "),
+		), false
 	}
 
 	callID := fmt.Sprintf("script-%d", scriptCallSeq.Add(1))

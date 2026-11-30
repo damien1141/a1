@@ -343,11 +343,14 @@ func TestGoldenInstants_Differential(t *testing.T) {
 
 	// Oracle (a): fixed-zone constructions of the same wall clocks.
 	assert.True(t, byID["1001.one@a1.host"].Date.Equal(
-		time.Date(2026, 11, 2, 9, 15, 0, 0, time.FixedZone("+0100", 3600))), "+0100 header")
+		time.Date(2026, 11, 2, 9, 15, 0, 0, time.FixedZone("+0100", 3600)),
+	), "+0100 header")
 	assert.True(t, byID["1002.two@a1.host"].Date.Equal(
-		time.Date(2026, 11, 3, 16, 45, 0, 0, time.FixedZone("-0500", -5*3600))), "-0500 header")
+		time.Date(2026, 11, 3, 16, 45, 0, 0, time.FixedZone("-0500", -5*3600)),
+	), "-0500 header")
 	assert.True(t, byID["1101.eight@a1.host"].Date.Equal(
-		time.Date(2026, 11, 8, 1, 10, 0, 0, time.FixedZone("+0900", 9*3600))), "+0900 header crosses the day boundary")
+		time.Date(2026, 11, 8, 1, 10, 0, 0, time.FixedZone("+0900", 9*3600)),
+	), "+0900 header crosses the day boundary")
 }
 
 // TestListLimitPrefix_Differential: the limit is a PREFIX of the full
@@ -509,7 +512,8 @@ func genTree(t *testing.T, rng *rand.Rand, root string) []genBox {
 			}
 			require.NoError(t, os.WriteFile(
 				filepath.Join(dir, half, fmt.Sprintf("junk%d.bin@a1:2,S", g)),
-				[]byte{0x00, 0x01, 0xff, 0xfe, 'n', 'o', ' ', 'h', 'e', 'a', 'd', 'e', 'r', 's'}, 0o644))
+				[]byte{0x00, 0x01, 0xff, 0xfe, 'n', 'o', ' ', 'h', 'e', 'a', 'd', 'e', 'r', 's'}, 0o644,
+			))
 		}
 		// Noise the library must ignore: a dotfile, a subdirectory in
 		// cur/, and a tmp/ decoy.

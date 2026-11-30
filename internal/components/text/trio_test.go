@@ -79,8 +79,10 @@ func TestWrapEditorLines_MatchesNaiveGreedyWrap_Differential(t *testing.T) {
 	}
 
 	// Edge cases the random walk may miss.
-	for _, s := range []string{"", "\n", "\n\n\n", "a\n\nb", "日本語", "é", "😀😀😀",
-		strings.Repeat("日", 20), "a\r\nb", "mixed 日 and é and 😀 text"} {
+	for _, s := range []string{
+		"", "\n", "\n\n\n", "a\n\nb", "日本語", "é", "😀😀😀",
+		strings.Repeat("日", 20), "a\r\nb", "mixed 日 and é and 😀 text",
+	} {
 		for width := -1; width <= 12; width++ {
 			assert.Equal(t, naiveWrap(s, width), WrapEditorLines(s, width, xui.WidthUnicode),
 				"wrap(%q, %d)", s, width)

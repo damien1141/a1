@@ -6,6 +6,7 @@ import (
 	"github.com/damien1141/a1/internal/tools/browsertool"
 	"github.com/damien1141/a1/internal/tools/codetool"
 	"github.com/damien1141/a1/internal/tools/contexttool"
+	"github.com/damien1141/a1/internal/tools/diagtool"
 	"github.com/damien1141/a1/internal/tools/doctool"
 	"github.com/damien1141/a1/internal/tools/fetchtool"
 	"github.com/damien1141/a1/internal/tools/gittool"
@@ -111,9 +112,17 @@ func DefaultTools() []Tool {
 		gittool.GitTool(),
 		readtool.ReadTool(),
 		writetool.WriteTool(),
+		// multi_edit applies several edits atomically: every one resolves in
+		// memory first, so a refactor that fails on its fourth file leaves the
+		// tree untouched rather than half-rewritten.
+		writetool.MultiEditTool(),
 		searchtool.SearchTool(),
 		questiontool.QuestionTool(),
 		testtool.TestTool(),
+		// diagnostics asks the COMPILER rather than reading text: an edit that
+		// breaks a signature surfaces in the same round trip instead of turns
+		// later via a failing test.
+		diagtool.DiagnosticsTool(),
 		secrettool.SecretTool(),
 		fetchtool.FetchTool(),
 		browsertool.BrowserTool(),
@@ -170,6 +179,9 @@ func ReadonlyTools() []Tool {
 		searchtool.SearchTool(),
 		questiontool.QuestionTool(),
 		testtool.TestTool(),
+		// diagnostics only runs `go vet` — the same read-only-verification shape
+		// `test` already has in this set. It reports, it does not modify.
+		diagtool.DiagnosticsTool(),
 		secrettool.SecretTool(),
 		fetchtool.FetchTool(),
 		browsertool.BrowserTool(),

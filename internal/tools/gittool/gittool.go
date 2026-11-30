@@ -298,10 +298,12 @@ func buildArgs(mode string, in gitInput) (string, []string, error) {
 
 	case "":
 		return "", nil, errors.New(
-			"mode is required: use status, diff, log, show, branch, add, restore, commit, push, pull, pr, or issue")
+			"mode is required: use status, diff, log, show, branch, add, restore, commit, push, pull, pr, or issue",
+		)
 	default:
 		return "", nil, fmt.Errorf(
-			"unknown git mode %q: use status, diff, log, show, branch, add, restore, commit, push, pull, pr, or issue", in.Mode)
+			"unknown git mode %q: use status, diff, log, show, branch, add, restore, commit, push, pull, pr, or issue", in.Mode,
+		)
 	}
 }
 
@@ -485,7 +487,8 @@ func capOutput(out string) string {
 		return out
 	}
 	return out[:maxOutputBytes] + fmt.Sprintf(
-		"\n[output truncated: kept the first %d KiB — narrow the query (path, n, rev)]", maxOutputBytes/1024)
+		"\n[output truncated: kept the first %d KiB — narrow the query (path, n, rev)]", maxOutputBytes/1024,
+	)
 }
 
 // cappedBuffer collects output keeping the first limit bytes (git orders

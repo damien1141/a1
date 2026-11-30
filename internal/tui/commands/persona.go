@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/damien1141/a1/internal/components/toast"
 	"github.com/damien1141/a1/internal/components/palette"
+	"github.com/damien1141/a1/internal/components/toast"
 	"github.com/damien1141/a1/internal/persona"
 	"github.com/damien1141/a1/internal/tui/controller"
 )

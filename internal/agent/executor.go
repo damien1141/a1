@@ -896,6 +896,12 @@ func (e *Executor) runOneChecked(
 	if evidenceNote != "" {
 		modelContent = modelContent + "\n\n" + evidenceNote
 	}
+	// Bound what actually enters the next request. This is the single point
+	// every tool result passes through, and it happens AFTER the guard/evidence
+	// notes are attached — those are small and load-bearing, so the cap must
+	// not swallow them. `output` is deliberately left alone: it is the display
+	// copy the user scrolls, which should keep everything the tool retained.
+	modelContent = truncateToolResultForModel(call.Function.Name, modelContent, tool.Definition.Readable)
 
 	if err != nil {
 		_ = emit(session.ToolData{Run: e.toolRun(call, session.ToolError, detail, errText, output)})

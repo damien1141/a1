@@ -301,6 +301,15 @@ type Engine struct {
 	// admission (nil = deterministic classifiers only). See
 	// jev_evidence.go.
 	jevAdv *jevEvidenceAdvisor
+	// budgetNotice, when set, supplies a provider-spend warning for a sub-agent
+	// spawn result. Advisory only — it never blocks or substitutes a model.
+	budgetNotice func() string
+	// completionJudge scores whether a turn's final answer is actually complete
+	// (nil = no decision model configured, which means "structural gates only").
+	completionJudge *completionJudge
+	// learningAdv gates whether a finished turn is worth a learning review
+	// (nil = no decision model configured, which means "always review").
+	learningAdv *learningAdvisor
 
 	// Runtime context-window resolution (see engine_window.go and
 	// doc/context-folding-math.md §4). ctxWindow is the effective window the
@@ -337,6 +346,7 @@ func NewEngine(model llm.ModelConfig, sess *Session, opts ...EngineOption) (*Eng
 		agentDepth:           cfg.agentDepth,
 		extensions:           cfg.extensions,
 		omitExtTools:         cfg.omitExtTools,
+		budgetNotice:         cfg.budgetNotice,
 		mcp:                  cfg.mcp,
 		memStore:             cfg.memStore,
 		embedder:             cfg.embedder,
@@ -380,6 +390,10 @@ func NewEngine(model llm.ModelConfig, sess *Session, opts ...EngineOption) (*Eng
 	if engine.jevAdv == nil {
 		engine.jevAdv = newJevEvidenceAdvisor()
 	}
+	// nil when no decision model is configured — the admission gate then always
+	// says "review", which is the pre-JEV behaviour.
+	engine.learningAdv = newLearningAdvisor()
+	engine.completionJudge = newCompletionJudge()
 	engine.resetWindowForModel(model)
 	engine.baseTools = cfg.tools
 	engine.extensions.SetBaseTools(engine.buildCoreTools(engine.baseTools))
@@ -436,7 +450,14 @@ func (engine *Engine) buildCoreTools(base []tools.Tool) []tools.Tool {
 	// the system prompt (~3.4K token saving per request). The tool
 	// reads the skill directory from the model config's SkillPath.
 	if skillPath := engine.modelCfg.SkillPath; skillPath != "" {
-		out = append(out, skilltool.ListSkillsTool(skillPath))
+		// Three tools, not one: names → describe → activate. The single tool
+		// returned name + triggers + routing for all 42 skills (~2,462 tokens,
+		// measured); the model pays only for the depth it actually needs now.
+		out = append(out,
+			skilltool.ListSkillsTool(skillPath),
+			skilltool.DescribeSkillTool(skillPath),
+			skilltool.ActivateSkillTool(skillPath),
+		)
 	}
 	// session_search tool: raw-transcript recall over this project's
 	// past sessions. The memory bank holds distilled facts; the
@@ -521,6 +542,9 @@ func (engine *Engine) buildCoreTools(base []tools.Tool) []tools.Tool {
 		WorkDir:       engine.SessionCwd,
 		Depth:         engine.agentDepth,
 		FleetContract: engine.TaskContract,
+		// Wired by the surface that knows about provider spend (the TUI
+		// controller). Nil = no opinion, which is the headless default.
+		BudgetNotice: engine.budgetNotice,
 	})
 	merged := make([]tools.Tool, 0, len(out)+len(agentTools))
 	merged = append(merged, out...)
@@ -1554,6 +1578,9 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 			// model round, before the API call.
 			engine.tickSkillIteration()
 			msgs := engine.session.BuildContext()
+			// A1_DEBUG_PROMPT=1: report what this request actually costs before
+			// it is sent. Off by default and free when off.
+			engine.reportRequestBudget(msgs)
 
 			msg, completeEvent, err := engine.streamTurn(ctx, yield, msgs)
 			if err != nil {
@@ -1794,7 +1821,26 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 				// single check passing since the edits gets its answer
 				// held as an interim row plus a synthetic nudge, and
 				// the turn re-opens — capped, then the answer stands.
+				// Completion judge (see completion_judge.go): the structural
+				// gate above catches "claims done without verifying". This
+				// catches the opposite — a partial answer that satisfies every
+				// structural check. Logged by default (A1_LOG_COMPLETION=1);
+				// nudges only when memory.completion_nudge is "on".
+				engine.logCompletionScore(ctx)
 				if note := engine.verifyStopCheck(&verifyNudges); note != "" {
+					if err := engine.session.Append(llm.Message{Role: llm.RoleUser, Content: note}); err != nil {
+						yield(nil, err)
+						return
+					}
+					if !yield(session.UserAppend{Text: note}, nil) {
+						return
+					}
+					continue
+				}
+				// Completion judge, AFTER the structural gate: a turn already held
+				// for verification must not also be held for completeness — two
+				// brakes on one answer reads as the harness arguing with itself.
+				if note := engine.CompletionNudgeNote(ctx, &verifyNudges); note != "" {
 					if err := engine.session.Append(llm.Message{Role: llm.RoleUser, Content: note}); err != nil {
 						yield(nil, err)
 						return
@@ -2008,14 +2054,32 @@ func (engine *Engine) runCompact(
 		window = engine.ContextWindow()
 	}
 	settings := compaction.SettingsFor(window)
-	// Semantic boundary refinement (fail-open): when a decision model
-	// is configured, compaction asks it to move the cut to the nearest
-	// clean task boundary instead of the first positional one — a
-	// clean boundary also avoids the mid-turn turn-prefix summary, so
-	// a refined compaction is one summarizer call instead of two.
-	// Unconfigured or failing, the positional cut stands.
-	if jev.Configured() {
-		settings = settings.WithBoundaryClassifier(compaction.NewJevBoundaryClassifier())
+	// Mode from config: jev (default) | llm | off.
+	//
+	// A typo, or jev selected with no decision model configured, resolves to
+	// LLM — never to off. "Off" must be something the user chose; falling into
+	// it from a config gap would turn a missing key into a session that
+	// silently overflows its context.
+	mode, modeOK := compaction.ModeFromString(compactionConfig().ResolvedMode())
+	if !modeOK {
+		debuglog.Logf("compaction: unrecognised mode %q — using llm", compactionConfig().ResolvedMode())
+		mode = compaction.ModeLLM
+	}
+	if mode == compaction.ModeJEV && !jev.Configured() {
+		debuglog.Logf("compaction: mode=jev but no decision model is configured — falling back to llm")
+		mode = compaction.ModeLLM
+	}
+	settings = settings.WithMode(mode)
+	if mode != compaction.ModeOff {
+		// Semantic boundary refinement (fail-open): when a decision model
+		// is configured, compaction asks it to move the cut to the nearest
+		// clean task boundary instead of the first positional one — a
+		// clean boundary also avoids the mid-turn turn-prefix summary, so
+		// a refined compaction is one summarizer call instead of two.
+		// Unconfigured or failing, the positional cut stands.
+		if jev.Configured() {
+			settings = settings.WithBoundaryClassifier(compaction.NewJevBoundaryClassifier())
+		}
 	}
 	if engine.client == nil {
 		return false, nil

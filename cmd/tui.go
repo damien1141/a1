@@ -102,6 +102,11 @@ func runTUI() error {
 	redraw.Bind(ui.RequestRedraw)
 	ui.StartUpdateCheck(proj.Global().Root())
 	ui.StartBranchWatch()
+	// Usage poller: one background refresh loop feeding the footer segment. A
+	// no-op when no provider is configured, and it stops with the app.
+	usageCtx, stopUsage := context.WithCancel(context.Background())
+	defer stopUsage()
+	ui.StartUsage(usageCtx)
 	appExitCode, err := application.Run(ui)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "a1:", err)

@@ -20,7 +20,7 @@ import (
 // recalled history mid-composition, and Down on a fresh prompt wiped the
 // input outright.
 
-func newVisualInput(value string, cursor int, width int) *ChatInput {
+func newVisualInput(value string, cursor, width int) *ChatInput {
 	c := &ChatInput{MinBodyRows: 3, Value: value, Cursor: cursor}
 	c.drawWidth = width
 	c.drawMethod = xui.WidthUnicode

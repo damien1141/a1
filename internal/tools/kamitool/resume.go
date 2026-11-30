@@ -12,15 +12,15 @@ import (
 	"github.com/damien1141/a1/internal/tools/tooldef"
 
 	"baliance.com/gooxml/color"
-	"baliance.com/gooxml/schema/soo/wml"
 	"baliance.com/gooxml/measurement"
+	"baliance.com/gooxml/schema/soo/wml"
 )
 
 type resumeContact struct {
 	Email    string `json:"email,omitempty"`
 	Phone    string `json:"phone,omitempty"`
 	Location string `json:"location,omitempty"`
-	Website   string `json:"website,omitempty"`
+	Website  string `json:"website,omitempty"`
 }
 
 type resumeExperience struct {
@@ -31,21 +31,21 @@ type resumeExperience struct {
 }
 
 type resumeEducation struct {
-	School  string `json:"school"`
-	Degree  string `json:"degree"`
-	Period  string `json:"period,omitempty"`
+	School string `json:"school"`
+	Degree string `json:"degree"`
+	Period string `json:"period,omitempty"`
 }
 
 type resumeInput struct {
-	Name        string            `json:"name"`
-	Title       string            `json:"title,omitempty"`
-	Contact     resumeContact     `json:"contact,omitempty"`
-	Summary     string            `json:"summary,omitempty"`
-	Experience  []resumeExperience `json:"experience,omitempty"`
-	Education   []resumeEducation  `json:"education,omitempty"`
-	Skills      []string          `json:"skills,omitempty"`
-	Format      string            `json:"format,omitempty"`
-	Output      string            `json:"output,omitempty"`
+	Name       string             `json:"name"`
+	Title      string             `json:"title,omitempty"`
+	Contact    resumeContact      `json:"contact,omitempty"`
+	Summary    string             `json:"summary,omitempty"`
+	Experience []resumeExperience `json:"experience,omitempty"`
+	Education  []resumeEducation  `json:"education,omitempty"`
+	Skills     []string           `json:"skills,omitempty"`
+	Format     string             `json:"format,omitempty"`
+	Output     string             `json:"output,omitempty"`
 }
 
 var resumeDescription = `Generate a Kami-styled resume.
@@ -64,15 +64,15 @@ func ResumeTool() tooldef.Tool {
 			Params: &llm.FunctionParameters{
 				Type: "object",
 				Properties: llm.Object{
-					"name":     llm.Object{"type": "string", "description": "Full name. Example: Jane Doe"},
-					"title":    llm.Object{"type": "string", "description": "Professional title. Example: Senior Software Engineer"},
+					"name":  llm.Object{"type": "string", "description": "Full name. Example: Jane Doe"},
+					"title": llm.Object{"type": "string", "description": "Professional title. Example: Senior Software Engineer"},
 					"contact": llm.Object{
 						"type": "object",
 						"properties": llm.Object{
 							"email":    llm.Object{"type": "string"},
 							"phone":    llm.Object{"type": "string"},
-							"location":  llm.Object{"type": "string"},
-							"website":   llm.Object{"type": "string"},
+							"location": llm.Object{"type": "string"},
+							"website":  llm.Object{"type": "string"},
 						},
 					},
 					"summary": llm.Object{"type": "string", "description": "1-3 sentence professional summary."},
@@ -101,9 +101,9 @@ func ResumeTool() tooldef.Tool {
 							},
 						},
 					},
-					"skills":  llm.Object{"type": "array", "items": llm.Object{"type": "string"}, "description": "Skill list."},
-					"format":  llm.Object{"type": "string", "description": "Output format: 'pdf' (default) or 'docx'."},
-					"output":  llm.Object{"type": "string", "description": "Output file path."},
+					"skills": llm.Object{"type": "array", "items": llm.Object{"type": "string"}, "description": "Skill list."},
+					"format": llm.Object{"type": "string", "description": "Output format: 'pdf' (default) or 'docx'."},
+					"output": llm.Object{"type": "string", "description": "Output file path."},
 				},
 				Required: []string{"name"},
 			},
@@ -291,7 +291,7 @@ func renderResumeDOCX(in resumeInput, path string) error {
 	run.Properties().SetSize(measurement.Distance(20 * measurement.Point))
 	run.Properties().SetBold(true)
 	run.Properties().SetColor(color.FromHex(cfg.headingColor))
-	para.Properties().SetSpacing(0, measurement.Distance(2 * measurement.Point))
+	para.Properties().SetSpacing(0, measurement.Distance(2*measurement.Point))
 
 	if in.Title != "" {
 		para = doc.AddParagraph()
@@ -301,7 +301,7 @@ func renderResumeDOCX(in resumeInput, path string) error {
 		run.Properties().SetFontFamily(cfg.fontFamily)
 		run.Properties().SetSize(measurement.Distance(11 * measurement.Point))
 		run.Properties().SetColor(color.FromHex("8B7E66"))
-		para.Properties().SetSpacing(0, measurement.Distance(6 * measurement.Point))
+		para.Properties().SetSpacing(0, measurement.Distance(6*measurement.Point))
 	}
 
 	// Contact line.
@@ -326,7 +326,7 @@ func renderResumeDOCX(in resumeInput, path string) error {
 		run.Properties().SetFontFamily(cfg.fontFamily)
 		run.Properties().SetSize(measurement.Distance(9.5 * measurement.Point))
 		run.Properties().SetColor(color.FromHex("8B7E66"))
-		para.Properties().SetSpacing(0, measurement.Distance(18 * measurement.Point))
+		para.Properties().SetSpacing(0, measurement.Distance(18*measurement.Point))
 	}
 
 	// Summary.
@@ -353,7 +353,7 @@ func renderResumeDOCX(in resumeInput, path string) error {
 				run2.Properties().SetSize(measurement.Distance(9.5 * measurement.Point))
 				run2.Properties().SetColor(color.FromHex("8B7E66"))
 			}
-			para.Properties().SetSpacing(0, measurement.Distance(2 * measurement.Point))
+			para.Properties().SetSpacing(0, measurement.Distance(2*measurement.Point))
 			for _, b := range e.Bullets {
 				addBullet(doc, cfg, b)
 			}

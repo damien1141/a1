@@ -135,8 +135,10 @@ func TestFormatUsageStats_MatchesNaiveReference_Differential(t *testing.T) {
 	}
 
 	// Edge mixes the random draw may under-sample.
-	allBuckets := session.TokenUsage{PromptTokens: 1200, CompletionTokens: 800, CachedTokens: 900,
-		CacheWriteTokens: 100, TotalTokens: 3000}
+	allBuckets := session.TokenUsage{
+		PromptTokens: 1200, CompletionTokens: 800, CachedTokens: 900,
+		CacheWriteTokens: 100, TotalTokens: 3000,
+	}
 	for _, u := range []session.TokenUsage{
 		{},
 		{CacheWriteTokens: 100},
@@ -164,6 +166,7 @@ func TestDraw_GoldenRow_Differential(t *testing.T) {
 	expected := " " + status + strings.Repeat(" ", fill) + hint + " "
 
 	row := strings.TrimSuffix(
-		components.SurfaceText(f.Draw(components.DrawContext{Method: xui.WidthUnicode}, width)), "\n")
+		components.SurfaceText(f.Draw(components.DrawContext{Method: xui.WidthUnicode}, width)), "\n",
+	)
 	assert.Equal(t, expected, row)
 }

@@ -335,7 +335,7 @@ func (c *Client) raw(ctx context.Context, method, path string, body any) (*http.
 
 // do is the JSON round trip for the calls that carry no send-path
 // discipline (the boot-time validations happen once).
-func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
+func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
 	resp, err := c.raw(ctx, method, path, body)
 	if err != nil {
 		return err

@@ -45,8 +45,8 @@ Reads need the model's personal_read; add/move/edit/delete need personal_write. 
 // funcs fold the master switch together with the active model's opt-in
 // flags. Nil funcs are treated as locked — the safe default.
 type Deps struct {
-	DB          func() *sql.DB
-	ReadAllowed func() bool
+	DB           func() *sql.DB
+	ReadAllowed  func() bool
 	WriteAllowed func() bool
 }
 

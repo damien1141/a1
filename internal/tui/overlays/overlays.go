@@ -624,7 +624,8 @@ func (o *Overlays) drawQuestionAsk(ctx components.DrawContext, width, height int
 			}
 			body = append(
 				body,
-				st.optionRowMulti(th, primary, opt.Label, selected, mark, markSt, innerW, ctx.Method)...)
+				st.optionRowMulti(th, primary, opt.Label, selected, mark, markSt, innerW, ctx.Method)...,
+			)
 		} else {
 			body = append(body, chrome.OptionLine(th, primary, opt.Label, selected, innerW, ctx.Method)...)
 		}

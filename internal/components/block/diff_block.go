@@ -237,7 +237,8 @@ func diffBodyLines(diff string, th components.Theme, width int, method xui.Width
 						[]components.Span{{Text: strings.Repeat("·", min(width, 24)), Style: hunkSt}},
 						width,
 						method,
-					)...)
+					)...,
+				)
 			}
 			continue
 		}
