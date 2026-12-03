@@ -1,4 +1,4 @@
-If you enjoy this harness please considering donating to my eth address! it directly goes to AI tokens via Nano GPT:
+If you enjoy this harness please considering donating to my eth address! it directly goes to AI tokens used for this projects development via Nano GPT:
 ```
 0xDEE7fa8C421BD038D32e4441ea1aDe72fE973706
 ```
