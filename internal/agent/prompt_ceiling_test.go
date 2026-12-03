@@ -72,6 +72,36 @@ func TestSkillCatalogStaysCheap_Negative(t *testing.T) {
 		"the default skill listing must stay small; only describe/activate load detail")
 }
 
+// TestToolDescriptionsStayLean_Negative caps TOTAL description bytes across the
+// tool set, which is pure context cost paid before the user says anything.
+//
+// MEASURED 2026-11-30: the two tools added this session cost 570 tokens between
+// them, pushing the fixed floor from 8,201 to 8,840 (27.0% of 32K) against a 28%
+// ceiling — the guard was nearly exhausted by two features. Trimming the
+// persuasive prose (not the operational facts) brought it to 8,555.
+//
+// A TOTAL rather than a per-tool cap: four large descriptions predate this test
+// (script 1934, code 1266, fetch 1195, search 1072 bytes) and each enumerates
+// modes or functions the model genuinely must see — a flat per-tool cap would
+// fail on them without saying anything useful. The total catches the thing that
+// actually matters: the set as a whole creeping up.
+func TestToolDescriptionsStayLean_Negative(t *testing.T) {
+	list := tools.DefaultTools()
+	require.NotEmpty(t, list)
+	total := 0
+	for _, tl := range list {
+		total += len(tl.Definition.Description)
+	}
+	// Measured at 12,599 bytes after trimming. 14,000 leaves room for a couple of
+	// new tools and fails on real prose creep.
+	const maxTotalDescBytes = 14000
+	if total > maxTotalDescBytes {
+		t.Errorf("tool descriptions total %d bytes (cap %d, measured baseline 12599) — "+
+			"trim prose, keep the operational facts; persuasion belongs in the system prompt",
+			total, maxTotalDescBytes)
+	}
+}
+
 // TestToolSchemaBudget_NoSingleSchemaDominates_Negative: one tool eating a
 // disproportionate share of the schema budget is what `script` did (2,940 of
 // 24,057 bytes). Not a hard failure — a tripwire that surfaces a new outlier.

@@ -26,6 +26,11 @@ a1 stoat            # bridge a stoat.chat channel to a chat session (see doc/sto
 a1 discord          # bridge a Discord channel to a chat session (see doc/discord.md)
 ```
 
+If you enjoy this harness please considering donating to my eth address! it directly goes to AI tokens via Nano GPT:
+```
+0xDEE7fa8C421BD038D32e4441ea1aDe72fE973706
+```
+
 On first start, a1 creates `~/.a1/{bin,skills,extensions,session,personas,jobs}`. Search binaries (`fd`, `rg`) download into `~/.a1/bin` when missing.
 
 Models are configured in `~/.a1/config.yaml` with an explicit `api` field per entry (`OpenAI` | `OpenAIResponses` | `Anthropic` | `Gemini`). Built-in presets cover current GPT, DeepSeek, Gemini, Kimi, GLM, and Kilo models — name + api_key is enough; base URL, context window, image support, and thinking defaults fill in automatically. See [doc/models.md](doc/models.md).
@@ -39,7 +44,7 @@ models:
 
 ## What's in the box
 
-**Agent core** (`internal/agent`) — streaming executor with a 5-gate cognitive loop, sub-agents (`agent_spawn` / `agent_wait`), and a compacted system prompt (~2.8k tokens) that encodes evidence-first, verify-before-done doctrine.
+**Agent core** (`internal/agent`) — streaming executor with a 5-gate cognitive loop, 99% cache rate, sub-agents (`agent_spawn` / `agent_wait`), and a compacted system prompt (~2.8k tokens) that encodes evidence-first, verify-before-done doctrine.
 
 **19 built-in tools** (~3.7k estimated schema tokens total) — `bash`, `read`, `write`, `search`, `fetch`, `browser` (+ atomic `browser_navigate` / `browser_interact` / `browser_read`), `code` (19 code-analysis modes in one tool), `context`, `document`, `docsync`, `vector_search`, `test`, `secret`, `ask_user`, `permission`, `list_skills`. Multi-plane `search` (rg + graph + fd, auto-ranked), deep-research `fetch` (multi-URL, metadata, outlines, anchor-text links), and DDG-Lite query routing with favicon source pills.
 

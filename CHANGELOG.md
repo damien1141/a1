@@ -1131,6 +1131,41 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **`diagnostics` + `multi_edit` are verified as a loop, not just as tools.** Unit
+  tests proved each parses its input; nothing proved the pair forms a working
+  workflow. `TestDiagnosticsEditLoop_EndToEnd` now breaks a call site, has
+  `diagnostics` name it (`use.go`, `OldName`), fixes it with `multi_edit`, and
+  confirms the same tool reports clean — pinning the real `go vet` output shape
+  (package header, then `vet: file:line:col: message`) that the parser has to
+  survive.
+
+- **The system prompt now names `multi_edit` and `diagnostics`.** Both tools
+  shipped and worked, and both went unused — a tool the model has never been told
+  about is a schema it will not reach for. The `# Change` section now says to
+  refactor across files with `multi_edit` (validates everything first, so a stale
+  `old_str` cannot leave the tree half-changed) and to run `diagnostics` after a
+  non-trivial edit rather than learning from a failing test several turns later. A
+  test pins the guidance so it survives future edits to the template.
+
+- **Tool descriptions trimmed back to 8,555 tokens (26.1% of a 32K window).** The
+  two tools added this session cost 570 tokens and pushed the fixed floor from
+  8,201 to 8,840 — nearly exhausting the 28% guard that exists to stop exactly
+  this. The cut was the *persuasive* half of each description ("use this before
+  claiming a change works"), not the operational half: a schema has to say what a
+  tool does and what its fields are; arguing for its use is the system prompt's
+  job. `script` 1934→1433 bytes, `multi_edit` 351→273, `diagnostics` 292→164. A new
+  guard caps total description bytes so the set cannot creep back.
+
+- **The test suite no longer flakes.** Failures were never one test: across five
+  full runs, six *different* tests failed once each, which is the signature of
+  resource starvation rather than flakiness. `go test ./...` runs up to GOMAXPROCS
+  packages at once — 22 on a 22-core box — and the bridge tests (`matrix`, `stoat`)
+  spin real HTTP servers whose goroutines then get starved past even a 10s wait.
+  `make test` and CI now cap package parallelism at 8, which measured 0 failures
+  across 5 runs against roughly 1 per 6 at the default, with no meaningful
+  slowdown. Ruled out first: tight Eventually budgets, file-descriptor limits, and
+  a data race.
+
 - **`a1 eval history` reads back the golden set.** `eval_runs` had a writer and no
   reader, so the suite was effectively write-only — and because a free-tier key cuts
   a 20-task sweep short, the interesting question is where the *union* of several

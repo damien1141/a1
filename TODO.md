@@ -1,197 +1,97 @@
 # TODO
 
-**One page. Priorities first, history at the bottom.**
+**Nothing urgent. Four items left, all deliberately deferred with a reason.**
+
+Closed this session: build trustworthy, eval producing data, `diagnostics` +
+`multi_edit` shipped, and the system prompt taught to reach for them.
 
 ---
 
-# ▸ DO NEXT
+# ▸ OPEN
 
-Three things stand between this harness and "best in class". In order.
+## LSP upgrade — when Go-only stops being enough
 
-## 1. Make the build trustworthy — 1 day
+`diagnostics` shells out to `go vet` / `go build`. That works because both ship
+with Go — no extra binary, no version to match. `gopls` would give two things the
+current tool cannot:
 
-Right now a red run tells you nothing, so nobody acts on it.
+- **Diagnostics without a full rebuild.** `go vet ./...` re-checks the world; gopls
+  keeps an index and answers in milliseconds. Matters on a large tree.
+- **Hover and goto-definition.** The model could ask "what type is this?" instead of
+  reading the file.
 
-- [x] **Formatted everything.** 116 files needed gofmt, and 83 more under the
-      project's real formatter set (gofumpt + goimports + golines — gofmt alone was
-      not enough, which is why the lint job kept failing). All clean now.
-- [x] **Fixed both workflows.** Nightly failed on `ripgrep (rg) not found in PATH`
-      — `searchtool` shells out to it and neither workflow installed it. `ci.yml`
-      and `golden.yml` now install rg + fd, with an `fdfind` symlink for Ubuntu.
-- [ ] **Kill the flakes.** Still open. 3 consecutive full runs were clean after
-      formatting, so the worst may have been formatting noise — but the structural
-      risk stands. 64 test files use
-      `time.Now()`, 23 use `time.Sleep`. Each one costs a round of "is this mine?"
-      — that is the real tax.
+Deferred because it is not free: `gopls` is a versioned binary the harness would have
+to install and keep in step with the Go toolchain. The tool contract does not change
+when it lands — `DiagnosticsTool` swaps its command layer.
 
-## 2. Make the eval produce data — 1–2 days
+- [ ] Install/vendor `gopls`, add a mode that talks LSP instead of shelling out.
+- [ ] Add `hover` / `definition` modes to the same tool.
+- [ ] Keep the `go vet` path as the fallback when gopls is absent — the tool must
+      never depend on a binary the user may not have.
 
-You built the Mirror (`a1 eval`, 20-task golden set, replay). **`eval_runs` has
-zero rows — it has never run.** Every claim about rounds-to-green or token spend
-is currently unmeasured.
+## Deliberately not doing
 
-- [x] **Ran it. First data ever in `eval_runs`.** Result: **13/14 green** on the
-      tasks that got a model response, average 1.4 rounds-to-green.
-- [x] **Fixed the token bug it exposed.** Every run reported `tokens 0` while the
-      session files held ~10.8k. `llm.Message.Usage` is `json:"-"` — blank after a
-      reload — and the counts ride `SessionMessageEntry.Usage`. The scorer read the
-      wrong field. Now reports correctly (**10,860** verified end-to-end).
-      Pinned by `TestWalkAssistantEntry_ReadsEntryUsage`.
-- [x] **Pacing + retry added, and measured.** `--pace SECONDS` waits between
-      tasks; `--retry-delay SECONDS` re-attempts a task that hit a rate limit (max 3,
-      narrow match on 429/rate-limit phrasings so a compile failure is never retried
-      into hiding).
-
-      Verified with a real paced run (`--pace 8 --retry-delay 20`): the first two
-      tasks completed cleanly, the third still hit 429 — so pacing buys headroom but
-      **the free tier cannot finish 20 tasks regardless.** The suite needs batching
-      (`--only` in chunks) or a paid key for the nightly gate.
-
-- [x] **`a1 eval history` — the missing read path.** `eval_runs` had a writer and
-      **no reader**, so batched runs could not be combined: the data was write-only,
-      which made "we have eval infrastructure" indistinguishable from "we have
-      numbers nobody looks at". Now `a1 eval history [--variant X] [--json]` reports
-      the **latest result per task**, so chunks compose.
-
-      Current accumulated picture: **9/14 green (64%), avg 1.2 rounds, 301k tokens.**
-      That is a single number for the whole suite — which no single invocation could
-      produce while rate limits cut it short.
-
-      - Latest-per-task, so re-running after a fix shows the newer result rather than
-        double-counting.
-      - Rounds averaged over GREEN tasks only: a failed task contributes 0 rounds, so
-        including it would understate how long the passing ones took.
-      - Warns when the history mixes models — those aggregates are incomparable.
-      - 6 tests, incl. the composition case (two invocations, different days).
-
-### Baseline (2026-11-28, `particle-ai/particle-1:free`)
-
-| Task | Green | Rounds |
-|---|---|---|
-| go-counter | ✓ | 1 |
-| go-errs-wrap | ✓ | 1 |
-| go-fib | ✓ | 3 |
-| go-fix-vet | ✓ | 3 |
-| go-greeter | ✓ | 1 |
-| go-reverse | ✓ | 2 |
-| go-wordcount | ✓ | 1 |
-| go-fix-math | ✗ | empty response |
-| py-add | ✓ | 1 |
-| py-class-stack | ✓ | 1 |
-| py-parse-int | ✓ | 1 |
-| py-mypy-clean | ✗ | exit 1 |
-| py-ruff-clean | ✗ | 4 rounds |
-| py-fix-slice | ✗ | 0 rounds |
-| rs-* (7 tasks) | — | never ran (429) |
-
-**Live picture from `a1 eval history` (accumulated, latest per task): 9/14 green,
-avg 1.2 rounds, 301k tokens.** The 12 Rust/python tasks below never completed a
-run because of rate limits — they are the ones batching is meant to recover.
-
-## 3. Add LSP diagnostics — the biggest quality lever
-
-Checked: **no `gopls`, no LSP, no diagnostics anywhere in `internal/`.**
-
-53 tools, custom AST analysis (`impact`, `deps`, `deadcode`, `testimpact`) — but
-an edit is never type-checked before the next turn. The model edits, then finds
-out it broke a signature several steps later.
-
-- [x] **`diagnostics` tool — LANDED.** `internal/tools/diagtool`, registered in
-      both `DefaultTools` and `ReadonlyTools`.
-      - `mode: vet` (default) or `build`; `path` defaults to `./...`.
-      - Shells out to `go vet`/`go build` rather than gopls: both ship with Go, so
-        no extra binary to install or version-match. An LSP backend can replace the
-        command layer without changing the tool's contract.
-      - Verified against this repo: reports `clean` on a good package, and
-        `diag.go:278:33: undefined: undefinedSymbolXYZ` on a deliberately broken one.
-      - 5 tests, incl. both real output shapes (`go build` and `vet:`-prefixed) —
-        a parser that handled only one would silently report "clean" for the other,
-        which is the worst failure mode for a verification tool.
-- [ ] **LSP upgrade, when Go-only stops being enough.** `gopls` gives diagnostics
-      without a full rebuild (much faster on a large tree), plus hover/goto-def.
-      Worth it when the tool sees heavy use; the contract does not change.
+- **Per-request billing** (`X-Request-ID`). One round trip per request, and it
+  excludes refunds — so it would disagree with the aggregate the footer already
+  shows. Two numbers that disagree is worse than one that is a day old.
+- **Tool-result relevance before injection.** Chunk B's byte cap bounds the damage.
+  Replacing it means a model call per chunk of every large tool result — on a path
+  that costs nothing today. Deleting content is the irreversible direction, and the
+  dedupe near-identical false positive is direct evidence this classifier is not
+  reliable enough for it.
+- **Session replay for debugging.** `a1 eval replay` half-does this. Finish it only
+  when there is a debugging session that actually needs it.
 
 ---
 
-# ▸ MEDIUM
+# ▸ DONE THIS SESSION
 
-Worth doing, not urgent.
+Detail in [CHANGELOG.md](CHANGELOG.md) and git history.
 
-- [x] **JEV confidence floors centralised — `internal/llm/jev/floor.go`.** All six
-      gates now name a shared constant instead of a bare number at the call site,
-      which is the shape that broke four times. Three tiers, each measured:
+## Build is trustworthy
 
-      | Floor | Value | Use |
-      |---|---|---|
-      | `FloorStandard` | 0.55 | the default; admits every measured clear verdict |
-      | `FloorLenient` | 0.30 | role selection — a deterministic candidate-name check follows |
-      | `FloorConservative` | 0.70 | learning admission — a wrong SKIP loses a lesson |
+- **116 files unformatted + 83 more** under the real formatter set (gofumpt +
+  goimports + golines — gofmt alone was not enough, which is why lint kept failing).
+- **Both workflows installed nothing** `searchtool` needs → nightly red 3 nights
+  with `ripgrep (rg) not found in PATH`.
+- **Flakes root-caused: package parallelism, not timing.** Six *different* tests
+  failed once each. `go test ./...` runs up to GOMAXPROCS *packages* at once (22
+  here); the bridge tests spin real HTTP servers whose goroutines get starved past
+  even a 10s wait. `-p 8` measured **0 failures across 5 runs** vs ~1 per 6.
+  Ruled out first: tight budgets, file descriptors, a data race.
 
-      Plus `Answer.Decisive(floor)` and `Answer.BeyondFloor(floor)` so no site
-      compares `Certainty()` inline, and the margin is available for calibration.
+## Eval produces data
 
-      **Caught while migrating:** I moved learning admission to `FloorStandard`
-      (0.75 → 0.55) as a mechanical refactor. That site SKIPS work, so lowering the
-      floor makes a wrong skip — the direction its own cost argument argues against.
-      Given its own tier and a comment saying not to lower it.
+- **`eval_runs` had zero rows — it had never run.** First real run: 13/14 green.
+- **Every run reported `tokens 0`.** `llm.Message.Usage` is `json:"-"` (blank after
+  reload); the counts ride `SessionMessageEntry.Usage`. Verified 191,767 end-to-end.
+- **`eval_runs` had a writer and no reader** — data was write-only. `a1 eval history`
+  now reports latest-per-task, so `--only` chunks compose:
+  **9/14 green, avg 1.2 rounds, 301k tokens.**
+- `--pace` / `--retry-delay` for rate-limited keys.
 
-      **Caught by the test:** my first version asserted a measured dedupe certainty
-      of 0.51. The real minimum across the fixture is 0.53, and 0.55 sits just above
-      it deliberately — weakest verdicts are not acted on. Test now pins that margin
-      as intended behaviour rather than treating it as a failure.
-- [ ] **Per-request billing** — deferred. One round trip per request, excludes
-      refunds, would disagree with the aggregate the footer shows.
-- [ ] **Tool-result relevance before injection** — deferred. B's byte cap bounds
-      the damage; this adds a model call on a path that costs nothing today.
+## Two new tools, and the prompt taught to use them
 
----
+- **`diagnostics`** — type-checks via `go vet`/`go build`, returns `file:line:col`.
+  Verified: catches a broken symbol in one round trip.
+- **`multi_edit`** — atomic multi-file refactor. Every edit resolves in memory
+  first; if any fails, *nothing* is written. Chaining `edit` calls already worked
+  but was not atomic: edit 3 of 5 failing left the tree half-rewritten.
+- **Both were invisible** — shipped, tested, registered, and never named in the
+  system prompt. A tool the model is not told about is a schema it will not reach
+  for. `# Change` now says when to prefer each, pinned by a test.
+- **Descriptions trimmed** 8,840 → 8,555 tok (27.0% → 26.1% of 32K). Two tools cost
+  570 tokens and nearly exhausted the 28% guard. Cut the persuasive half, kept the
+  operational half. New guard caps total description bytes.
 
-# ▸ LATER / IDEAS
+## Bugs found and fixed (all have tests)
 
-- [x] **Multi-file refactors — `multi_edit` landed.** Chaining N `edit` calls
-      already worked (the executor runs a turn's calls in order), but it was not
-      ATOMIC: if edit 3 of 5 failed to match, edits 1–2 stayed applied and the tree
-      was half-rewritten. `multi_edit` resolves every edit in memory first and
-      touches disk only if all of them succeed, naming the failing edit by index.
-
-      - Same fields as `edit` (old_str/new_str, start_line/end_line, fuzzy), so the
-        matching rules and miss diagnostics are identical — not a second
-        implementation to keep in sync.
-      - Successive edits to one file compose in order.
-      - Cap of 30 per call: past that a failure is hard to diagnose, which defeats
-        the purpose.
-      - Pinned by `TestMultiEdit_FailureWritesNothing` — the atomicity guarantee is
-        the entire reason the tool exists.
-- [ ] Session replay for debugging: feed a stored session back through a mutated
-      config and diff the outcome. `a1 eval replay` half-does this.
-
----
-
-# DONE THIS SESSION
-
-Compressed. Detail is in [CHANGELOG.md](CHANGELOG.md) and git history.
-
-**The small-model context pass** — all 8 chunks landed.
-Skills split (2,462 → 162 tok) · tool-output cap (`readable` exempt) ·
-learning opt-in + JEV admission · compaction `jev`/`llm`/`off` ·
-`A1_DEBUG_PROMPT` + floor guards · `edit` diagnostics + `search` exclude/count ·
-2 of 3 JEV sites · usage + JEV sub-agent selection.
-
-**Measured floor: 8,201 tok = 25% of 32K.** Two guards hold it (under 28%; no
-schema above 20% of the tool budget).
-
-**JEV call sites** — `cmd/jevbench`, both gated, defaults from evidence:
-
-| Site | Result | Default | Why |
-|---|---|---|---|
-| Dedupe band | 0.78, 1 wrong merge | `log` | a wrong merge destroys a fact |
-| Completion | 0.80, 0 missed partials | `off` | a wrong nudge costs a round trip |
-
-**Bugs found and fixed** (all had tests):
 - **4 decision-model gates silently dead** — floors above the wire's real range.
-- **Forget memory 500** — FK constraint, deleted parent before children.
+  `Certainty()` is `max(p,1-p)`, not 1.0-scaled. Now centralised in
+  `jev.FloorStandard` / `FloorLenient` / `FloorConservative`.
+- **Forget memory 500** — FK constraint; deleted the parent row before children.
 - **Heatmap 274× wrong** — summed context size per message instead of peak per session.
-- **6 config settings unreachable** — incl. the whole sub-agent routing block.
+- **6 config settings unreachable** — including the whole sub-agent routing block.
 - **4 config sections silently deleted by any save** — 5th occurrence of that bug.
 - **Sub-agent palette toggle 404'd** — handler existed, route never registered.
 

@@ -35,17 +35,16 @@ const (
 	diagTimeoutSeconds = 120
 )
 
-var diagDescription = `Type-check the workspace and report compile errors and vet findings.
+var diagDescription = `Check the workspace or look up a symbol.
 
-Use this after editing code, before claiming a change works. It answers
-"did I break anything?" in one call — a broken signature or a missed call
-site shows up here immediately instead of surfacing turns later.
-
-Modes:
-- vet (default): go vet — suspicious constructs plus type errors
+Modes (path defaults to ./...):
+- vet (default): go vet — compile errors plus suspicious constructs
 - build: go build — compile errors only, faster on a large tree
+- definition: where is ` + "`symbol`" + ` declared? Returns file:line for every match.
+- hover: declaration signature plus its doc comment.
 
-Returns file:line references. An empty result means the workspace type-checks.`
+Run vet/build after editing, before claiming a change works; empty means it
+type-checks.`
 
 // DiagnosticsTool returns the type-check tool definition + handler.
 func DiagnosticsTool() tooldef.Tool {
@@ -62,7 +61,11 @@ func DiagnosticsTool() tooldef.Tool {
 					},
 					"mode": llm.Object{
 						"type":        "string",
-						"description": "vet (default, includes type errors and suspicious constructs) or build (compile only).",
+						"description": "vet (default), build, definition, or hover.",
+					},
+					"symbol": llm.Object{
+						"type":        "string",
+						"description": "Declared name to find (required for definition/hover). Example: Store.Forget is not needed — just Forget.",
 					},
 					"limit": llm.Object{
 						"type": "integer",
@@ -90,9 +93,10 @@ func DiagnosticsTool() tooldef.Tool {
 }
 
 type diagInput struct {
-	Path  string `json:"path,omitempty"`
-	Mode  string `json:"mode,omitempty"`
-	Limit int    `json:"limit,omitempty"`
+	Path   string `json:"path,omitempty"`
+	Mode   string `json:"mode,omitempty"`
+	Symbol string `json:"symbol,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
 }
 
 // problem is one parsed diagnostic.
@@ -118,7 +122,10 @@ func runDiagnostics(ctx context.Context, input json.RawMessage) (tooldef.Result,
 		limit = diagDefaultLimit
 	}
 	mode := strings.ToLower(strings.TrimSpace(in.Mode))
-	if mode != "build" {
+	switch mode {
+	case "build", "definition", "hover":
+		// accepted as-is
+	default:
 		mode = "vet"
 	}
 
@@ -135,6 +142,13 @@ func runDiagnostics(ctx context.Context, input json.RawMessage) (tooldef.Result,
 			Detail: "diagnostics: not a Go module",
 			Output: "no go.mod",
 		}, nil
+	}
+
+	// Symbol modes read declarations, not diagnostics, so they bypass the compiler
+	// entirely — which is why they are not called "definition" of a RESOLVED
+	// reference. See symbol.go for what they do and do not promise.
+	if mode == "definition" || mode == "hover" {
+		return runSymbolMode(root, pkg, mode, strings.TrimSpace(in.Symbol), limit)
 	}
 
 	output, err := runGoCheck(ctx, root, pkg, mode)

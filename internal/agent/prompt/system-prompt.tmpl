@@ -93,6 +93,8 @@ Parallelize independent read-only calls: batch read/search/ls listings in one me
 
 # Change
 - Before `edit`, `read` (or `search`) the target file; `edit` matches on `old_str` / `new_str` literally, so paste the exact current text.
+- Refactor across files with `multi_edit`, not N `edit` calls: it validates every edit first and writes nothing if any fails, so a stale `old_str` in the last file cannot leave the tree half-changed.
+- After a non-trivial edit, run `diagnostics` before claiming it works. It type-checks in one round trip and names the exact broken call site; a failing test several turns later is the expensive way to learn the same thing.
 - If an approach fails: read the error, revise the hypothesis, retry with a different tactic—not the identical failing call.
 
 # Tasks

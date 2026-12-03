@@ -136,7 +136,9 @@ func TestSelectBuiltinToolsErrorListsAvailableNames(t *testing.T) {
 	// included grep / ls / edit / find / etc.; those are now modes of
 	// search / read / write. Phase 1 added the git facade; the
 	// scripttool steal added script (programmatic tool calling).
-	assert.ErrorContains(t, err, "available: bash, script, git, read, write, search, ask_user, test, secret, fetch, browser, browser_navigate, browser_interact, browser_read, context, vector_search, code, docsync, document, permission")
+	// multi_edit sits beside write (a write tool), diagnostics beside test (a
+	// read-only verifier). Order mirrors DefaultTools, which this string pins.
+	assert.ErrorContains(t, err, "available: bash, script, git, read, write, multi_edit, search, ask_user, test, diagnostics, secret, fetch, browser, browser_navigate, browser_interact, browser_read, context, vector_search, code, docsync, document, permission")
 }
 
 func TestSelectedBuiltinToolsStillAppendExternalTools(t *testing.T) {

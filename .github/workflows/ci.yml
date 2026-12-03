@@ -24,7 +24,10 @@ jobs:
           - os: macos-latest
             test-command: make test
           - os: windows-latest
-            test-command: go test ./...
+            # -p 8: the same package-parallelism cap `make test` uses. Several
+            # packages spin real HTTP servers; at default parallelism (GOMAXPROCS)
+            # their goroutines starve past a 10s wait and flake ~1 run in 6.
+            test-command: go test -p 8 ./...
     steps:
       - name: Checkout
         uses: actions/checkout@v7

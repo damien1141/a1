@@ -58,8 +58,16 @@ clean: web-clean
 	rm -f $(BINARY)
 	$(GO) clean
 
+# -p 8 caps how many PACKAGES build and run concurrently. The default is GOMAXPROCS,
+# which on a 22-core box means 22 packages at once — and several (matrix, stoat) spin
+# real HTTP servers whose bridge goroutines then get starved past a 10s wait. That
+# produced roughly one spurious failure per six full runs, which is the worst kind:
+# a red suite that means nothing. Measured 0 failures across 5 runs at -p 8 versus 1
+# in 6 at the default, with no meaningful slowdown.
+TEST_PARALLEL ?= 8
+
 test:
-	$(GO) test ./...
+	$(GO) test -p $(TEST_PARALLEL) ./...
 	$(GO) test -C ext/go ./...
 
 # Rust extension SDK (ext/rust): build + test.

@@ -31,19 +31,12 @@ import (
 // the miss diagnostics are identical to single-file editing — a batch that
 // behaved differently would be a second implementation to keep in sync.
 
-var multiEditDescription = `Apply several edits across several files in one step.
+var multiEditDescription = `Apply several edits across several files atomically.
 
-EVERY edit is validated first; if any one fails, NOTHING is written. Use this
-for refactors that must land together — a rename touching five call sites, or a
-signature change plus its callers. Three separate ` + "`edit`" + ` calls would leave
-the tree half-changed if the third does not match.
-
-Each edit takes the same fields as ` + "`edit`" + ` (path, old_str, new_str, with
-start_line/end_line and fuzzy as alternatives to old_str). Edits are applied in
-the order given, and later edits in the same file see earlier ones.
-
-Returns a per-file diff. On failure, the error names which edit failed and why,
-and the workspace is untouched.`
+All edits are validated first; if any fails, NOTHING is written. Use for refactors
+that must land together (a rename across call sites). Fields match edit: path,
+old_str, new_str, or start_line/end_line, or fuzzy. Applied in order; later edits
+to one file see earlier ones. Returns per-file diffs.`
 
 const (
 	// multiEditMaxEdits bounds one call. Beyond this the model is better off

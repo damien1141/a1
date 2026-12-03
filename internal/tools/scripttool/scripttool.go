@@ -58,33 +58,24 @@ const (
 	maxStderrCollect = 64 * 1024
 )
 
-const scriptDescription = `Run a Python script that calls a1's tools as functions, collapsing multi-step
-tool chains into one call: only the script's final stdout returns, so 10 tool
-steps cost one context touch instead of 10 rounds. Use for 3+ tool calls with
-logic between them — filtering/reducing large outputs before they enter
-context, branching, loops over N files/pages, retry-on-failure. Use normal
-tool calls for single steps, results you must reason over in full, or anything
-needing user interaction.
+const scriptDescription = `Run a Python script that calls a1's tools as functions. Only the final stdout
+returns, so many tool steps cost one context touch. Use for 3+ calls with logic
+between them (filtering large output, branching, loops, retry); use normal tools
+for a single step or anything needing user interaction.
 
-Import tools: from a1tools import read, bash
+Import: from a1tools import read, bash
 
-` + "\nAVAILABLE FUNCTIONS\n\n" + `
+` + "\nFUNCTIONS\n\n" + `
 %s
 
-Every function returns a ToolResult — usable as a plain string, with .ok
-recording success (permission denials and tool errors return their message
-text; check .ok before trusting content).
+Each returns a ToolResult: a plain string plus .ok (check it — denials and errors
+return their message text). Helpers: json_parse(text), shell_quote(s),
+retry(fn, max_attempts=3, delay=2).
 
-Helpers (import from a1tools): json_parse(text) — tolerant json.loads for
-JSON *inside* bash()/fetch() output; shell_quote(s) — shlex.quote for dynamic
-bash() args; retry(fn, max_attempts=3, delay=2) — exponential backoff.
-
-Print your final result to stdout — that is the only thing returned to you.
-Runs in the session working directory with the project's python when a
-virtualenv is active, else python3 (stdlib only — no third-party imports).
-Limits: timeout (default 300s, max 3600s), max %d tool calls, stdout over
-%d bytes shows head/tail inline with the full text spilled to a file whose
-path rides in the result — read it back instead of re-running.`
+Print the result to stdout. Runs in the session cwd with the project's python
+(enabled virtualenv) else python3, stdlib only. Limits: timeout 300s (max 3600),
+max %d tool calls, stdout over %d bytes returns head/tail and spills the full
+text to a file — read that back.`
 
 // ScriptTool returns the script tool definition + handler.
 func ScriptTool() tooldef.Tool {
