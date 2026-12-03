@@ -1,3 +1,10 @@
+If you enjoy this harness please considering donating to my eth address! it directly goes to AI tokens via Nano GPT:
+```
+0xDEE7fa8C421BD038D32e4441ea1aDe72fE973706
+```
+
+---
+
 # A1 v2.0.1
 
 A lean Go agent harness with two frontends: a bubbletea TUI and a web GUI (`a1 --web`). Claude Code-style tool loop — plan, call tools, gate risk with permissions — with fold-based context management so sessions survive hours of work instead of dying to truncation.
@@ -24,11 +31,6 @@ a1 web              # the web GUI on http://127.0.0.1:9001
 a1 matrix           # bridge a Matrix room to a chat session (see doc/matrix.md)
 a1 stoat            # bridge a stoat.chat channel to a chat session (see doc/stoat.md)
 a1 discord          # bridge a Discord channel to a chat session (see doc/discord.md)
-```
-
-If you enjoy this harness please considering donating to my eth address! it directly goes to AI tokens via Nano GPT:
-```
-0xDEE7fa8C421BD038D32e4441ea1aDe72fE973706
 ```
 
 On first start, a1 creates `~/.a1/{bin,skills,extensions,session,personas,jobs}`. Search binaries (`fd`, `rg`) download into `~/.a1/bin` when missing.
