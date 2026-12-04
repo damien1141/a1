@@ -322,6 +322,15 @@ func (e *Editor) Update(m controller.Msg) {
 		e.overlays.Apply(msg)
 	case controller.FooterMsg:
 		e.footer.Apply(msg)
+		// A finished turn releases the submit bridge. Without this the
+		// submit-to-first-token flag stays set when a turn ends before it
+		// ever streamed (an immediate error), and IsBusy() blocks every
+		// later message until the user presses Ctrl-C. NoteAgentEvent only
+		// retires the flag once the transcript is streaming, which an
+		// immediate error never reaches.
+		if msg.Kind == controller.FooterTurnEnd && e.submitter != nil {
+			e.submitter.AbandonTurn()
+		}
 	case controller.ToastMsg:
 		e.toast.Show(msg.Message, msg.Kind, msg.Duration)
 		if e.App != nil {
