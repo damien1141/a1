@@ -338,8 +338,10 @@ func TestVaultStoreNilAndConfigValidation(t *testing.T) {
 func TestRRFFusionPrefersDualLegHits(t *testing.T) {
 	// A chunk ranked modestly in both legs must outrank one ranked first
 	// in a single leg — that is the entire point of RRF.
-	both := []int64{7, 9} // ranks 0,1
-	one := []int64{3, 7}  // ranks 0,1
+	// The dense leg is now id -> score; the scores only fix its internal
+	// order, so any descending values reproduce the old ranking.
+	both := map[int64]float64{7: 0.9, 9: 0.8} // ranks 0,1
+	one := []int64{3, 7}                      // ranks 0,1
 	got := rrfFuse(3, both, one)
 	require.Len(t, got, 3)
 	assert.Equal(t, int64(7), got[0], "id 7 (rank 1 + rank 1) beats id 3 (rank 0 only)")

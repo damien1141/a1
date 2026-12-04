@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS vec_chunks (
   start_line  INTEGER NOT NULL,
   end_line    INTEGER NOT NULL,
   text        TEXT NOT NULL,
+  heading     TEXT NOT NULL DEFAULT '',
   embedding   BLOB NOT NULL,
   embed_model TEXT NOT NULL,
   dim         INTEGER NOT NULL,
@@ -83,6 +84,15 @@ CREATE TABLE IF NOT EXISTS vec_files (
   PRIMARY KEY(project, path)
 );
 `
+
+// vecMigrate adds columns introduced after a vault was first indexed. The
+// schema const above is the authority for a fresh database; this is for one
+// written by an older build, where CREATE TABLE IF NOT EXISTS leaves the old
+// columns in place. `heading` is what lets a prose chunk be cited by section
+// instead of an opaque line range.
+var vecMigrate = []string{
+	`ALTER TABLE vec_chunks ADD COLUMN heading TEXT NOT NULL DEFAULT ''`,
+}
 
 // embedConcurrency caps parallel EmbedText calls, matching the JSON
 // indexer's batch of 16 — enough to keep Ollama busy without burying it.
@@ -149,6 +159,14 @@ func OpenVaultStore(cfg VaultStoreConfig) (*VaultStore, error) {
 	}
 	if _, err := cfg.DB.Exec(vecSchema); err != nil {
 		return nil, fmt.Errorf("vector: vault store schema: %w", err)
+	}
+	// Older vaults predate the heading column; CREATE TABLE IF NOT EXISTS above
+	// leaves their old table untouched, so the column is added here. A duplicate
+	// column is the expected no-op on every later open.
+	for _, stmt := range vecMigrate {
+		if _, err := cfg.DB.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return nil, fmt.Errorf("vector: vault store migrate: %w", err)
+		}
 	}
 	return &VaultStore{
 		db:       cfg.DB,
@@ -317,7 +335,7 @@ func (s *VaultStore) reembedFile(ctx context.Context, abs string) (int, error) {
 	rel := strings.TrimPrefix(abs, s.root)
 	rel = strings.TrimPrefix(rel, string(filepath.Separator))
 
-	chunks := ChunkText(string(data), 1, s.window, s.stride)
+	chunks := ChunkFile(rel, string(data), 1, s.window, s.stride)
 	for i := range chunks {
 		chunks[i].Path = rel
 	}
@@ -367,11 +385,11 @@ func (s *VaultStore) reembedFile(ctx context.Context, abs string) (int, error) {
 	insertChunk := `
                 INSERT INTO vec_chunks
                   (project, path, chunk_seq, start_line, end_line,
-                   text, embedding, embed_model, dim, mtime, size)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                   text, heading, embedding, embed_model, dim, mtime, size)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	for i, c := range chunks {
 		if _, err := tx.ExecContext(ctx, insertChunk,
-			s.project, rel, i+1, c.StartLine, c.EndLine, c.Text,
+			s.project, rel, i+1, c.StartLine, c.EndLine, c.Text, c.Heading,
 			encodeVec(c.Embedding), s.model, len(c.Embedding),
 			info.ModTime().UnixNano(), info.Size()); err != nil {
 			_ = tx.Rollback()
@@ -414,6 +432,10 @@ func (s *VaultStore) Len(ctx context.Context) (int, error) {
 // fused with reciprocal rank fusion. Chunks from other models are
 // excluded from the vector leg (their dot product would be noise, not
 // similarity); the keyword leg is model-independent.
+//
+// Each returned chunk carries the dense score it got in the vector leg (0 when
+// it came in through keywords alone), so a caller can tell a semantic match from
+// a keyword one and mark a weak reply low-confidence.
 func (s *VaultStore) Search(ctx context.Context, query string, k int) ([]Chunk, error) {
 	if s == nil {
 		return nil, ErrNotConfigured
@@ -430,29 +452,32 @@ func (s *VaultStore) Search(ctx context.Context, query string, k int) ([]Chunk, 
 	}
 	q := normalizeVec(emb)
 
-	vecIDs, err := s.vecLeg(ctx, q, k)
+	ids, scores, err := s.vecLeg(ctx, q, k)
 	if err != nil {
 		return nil, err
 	}
+	_ = ids
 	ftsIDs, err := s.ftsLeg(ctx, query, k)
 	if err != nil {
 		return nil, err
 	}
-	ids := rrfFuse(k, vecIDs, ftsIDs)
+	ids = rrfFuse(k, scores, ftsIDs)
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	return s.loadChunks(ctx, ids)
+	return s.loadChunks(ctx, ids, scores)
 }
 
 // vecLeg is the dense leg: decode every chunk embedding for this project
 // and model, score by dot product (vectors are normalized at write, so
-// this is cosine similarity), keep the top-k.
-func (s *VaultStore) vecLeg(ctx context.Context, q []float32, k int) ([]int64, error) {
+// this is cosine similarity), keep the top-k. It returns the kept ids in
+// ranked order plus each one's score, which is what the low-confidence mark
+// reads.
+func (s *VaultStore) vecLeg(ctx context.Context, q []float32, k int) ([]int64, map[int64]float64, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, embedding, dim FROM vec_chunks WHERE project = ? AND embed_model = ?`, s.project, s.model)
 	if err != nil {
-		return nil, fmt.Errorf("vector: vec leg: %w", err)
+		return nil, nil, fmt.Errorf("vector: vec leg: %w", err)
 	}
 	defer rows.Close()
 	type hit struct {
@@ -464,7 +489,7 @@ func (s *VaultStore) vecLeg(ctx context.Context, q []float32, k int) ([]int64, e
 		var id, dim int64
 		var blob []byte
 		if err := rows.Scan(&id, &blob, &dim); err != nil {
-			return nil, fmt.Errorf("vector: vec leg: %w", err)
+			return nil, nil, fmt.Errorf("vector: vec leg: %w", err)
 		}
 		if int(dim) != len(q) {
 			// Defensive: a dim change under the same model name (model
@@ -474,7 +499,7 @@ func (s *VaultStore) vecLeg(ctx context.Context, q []float32, k int) ([]int64, e
 		hits = append(hits, hit{id: id, d: dot(q, decodeVec(blob))})
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("vector: vec leg: %w", err)
+		return nil, nil, fmt.Errorf("vector: vec leg: %w", err)
 	}
 	sort.Slice(hits, func(i, j int) bool {
 		if hits[i].d != hits[j].d {
@@ -486,10 +511,12 @@ func (s *VaultStore) vecLeg(ctx context.Context, q []float32, k int) ([]int64, e
 		hits = hits[:k]
 	}
 	ids := make([]int64, len(hits))
+	scores := make(map[int64]float64, len(hits))
 	for i, h := range hits {
 		ids[i] = h.id
+		scores[h.id] = h.d
 	}
-	return ids, nil
+	return ids, scores, nil
 }
 
 // ftsTok extracts the token alphabet FTS5 queries are built from.
@@ -543,12 +570,18 @@ func (s *VaultStore) ftsLeg(ctx context.Context, query string, k int) ([]int64, 
 // rrfFuse combines ranked id lists with reciprocal rank fusion,
 // 1/(60+rank+1) per leg (memstore's constant; the absolute value matters
 // less than both legs sharing it). Ties break by id for determinism.
-func rrfFuse(m int, legs ...[]int64) []int64 {
+//
+// The dense leg is passed as id -> score rather than a bare id list: the score
+// rides along so a caller can tell a semantic match from a keyword-only one.
+func rrfFuse(m int, dense map[int64]float64, sparse []int64) []int64 {
 	score := map[int64]float64{}
-	for _, leg := range legs {
-		for r, id := range leg {
-			score[id] += 1.0 / float64(60+r+1)
-		}
+	rank := 0
+	for _, id := range sortedIDs(dense) {
+		score[id] += 1.0 / float64(60+rank+1)
+		rank++
+	}
+	for r, id := range sparse {
+		score[id] += 1.0 / float64(60+r+1)
 	}
 	ids := make([]int64, 0, len(score))
 	for id := range score {
@@ -566,8 +599,26 @@ func rrfFuse(m int, legs ...[]int64) []int64 {
 	return ids
 }
 
-// loadChunks fetches the fused ids' content in fused order.
-func (s *VaultStore) loadChunks(ctx context.Context, ids []int64) ([]Chunk, error) {
+// sortedIDs returns dense's ids in descending score order, id ascending on a
+// tie — the ranking the dense leg already computed, re-derived here so the fuse
+// stays a pure function of its inputs.
+func sortedIDs(dense map[int64]float64) []int64 {
+	ids := make([]int64, 0, len(dense))
+	for id := range dense {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		if dense[ids[i]] != dense[ids[j]] {
+			return dense[ids[i]] > dense[ids[j]]
+		}
+		return ids[i] < ids[j]
+	})
+	return ids
+}
+
+// loadChunks fetches the fused ids' content in fused order, stamping each with
+// the dense score it earned (0 when it came in through keywords alone).
+func (s *VaultStore) loadChunks(ctx context.Context, ids []int64, scores map[int64]float64) ([]Chunk, error) {
 	ph := make([]string, len(ids))
 	args := make([]any, 0, len(ids)+1)
 	args = append(args, s.project)
@@ -576,7 +627,7 @@ func (s *VaultStore) loadChunks(ctx context.Context, ids []int64) ([]Chunk, erro
 		args = append(args, id)
 	}
 	rows, err := s.db.QueryContext(ctx, `
-                SELECT id, path, start_line, end_line, text FROM vec_chunks
+                SELECT id, path, start_line, end_line, text, heading FROM vec_chunks
                 WHERE project = ? AND id IN (`+strings.Join(ph, ",")+`)`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("vector: load chunks: %w", err)
@@ -585,7 +636,7 @@ func (s *VaultStore) loadChunks(ctx context.Context, ids []int64) ([]Chunk, erro
 	byID := make(map[int64]Chunk, len(ids))
 	for rows.Next() {
 		var c Chunk
-		if err := rows.Scan(&c.ID, &c.Path, &c.StartLine, &c.EndLine, &c.Text); err != nil {
+		if err := rows.Scan(&c.ID, &c.Path, &c.StartLine, &c.EndLine, &c.Text, &c.Heading); err != nil {
 			return nil, fmt.Errorf("vector: load chunks: %w", err)
 		}
 		byID[int64(c.ID)] = c
@@ -596,6 +647,7 @@ func (s *VaultStore) loadChunks(ctx context.Context, ids []int64) ([]Chunk, erro
 	out := make([]Chunk, 0, len(ids))
 	for _, id := range ids {
 		if c, ok := byID[id]; ok {
+			c.Score = scores[id]
 			out = append(out, c)
 		}
 	}

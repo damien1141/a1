@@ -591,7 +591,7 @@ func isAgentTreeTool(name string) bool {
 // without expanding, the way Claude Code shows edits.
 func isEditTool(name string) bool {
 	switch strings.ToLower(name) {
-	case "write", "edit":
+	case "write", "edit", "multi_edit":
 		return true
 	default:
 		return false

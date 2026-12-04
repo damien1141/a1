@@ -89,7 +89,7 @@ func TestVectorTool_Positive(t *testing.T) {
 	assert.Equal(t, "vector_search", tool.Definition.Name)
 	assert.True(t, tool.Definition.Readable)
 	assert.Equal(t, []string{"query"}, tool.Definition.Params.Required)
-	for _, p := range []string{"query", "path", "limit", "reindex"} {
+	for _, p := range []string{"query", "path", "limit", "budget", "reindex"} {
 		assert.Contains(t, tool.Definition.Params.Properties, p, "param %s must be declared", p)
 	}
 	require.NotNil(t, tool.Run)

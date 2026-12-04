@@ -52,7 +52,7 @@ func editSnapshot(name, status string) session.Snapshot {
 }
 
 func TestMapperRoutesEditToolsToDiffBlock(t *testing.T) {
-	for _, name := range []string{"write", "edit"} {
+	for _, name := range []string{"write", "edit", "multi_edit"} {
 		t.Run(name, func(t *testing.T) {
 			m := transcript.NewMapper(components.DefaultTheme(), nil, nil)
 			entries, _, _ := m.Sync(nil, nil, editSnapshot(name, "done"))

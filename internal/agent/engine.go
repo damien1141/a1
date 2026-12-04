@@ -1323,9 +1323,20 @@ func (engine *Engine) SetMaxToolCalls(n int) {
 	engine.maxToolCalls.Store(int64(n))
 }
 
-// MaxToolCalls returns the configured per-turn tool-call budget (0 = unlimited).
+// MaxToolCalls returns the effective per-turn tool-call budget (0 = unlimited).
+//
+// The stored budget is deliberately NOT rewritten on a mode switch: yolo is a
+// live gate property, and the user's N must survive a switch back out. But the
+// value a surface reads has to describe what the engine will actually enforce,
+// so an unrestricted gate (yolo in any of its shapes, an armed allow-all
+// override, dangerously_allow_all / allow_all_session) reports unlimited.
+// Without this a palette showed a cap yolo was not enforcing, and an engine
+// rebuild that re-read the stored value re-armed the cap the user had lifted.
 func (engine *Engine) MaxToolCalls() int {
 	if engine == nil {
+		return 0
+	}
+	if engine.toolBudgetUnlimited() {
 		return 0
 	}
 	return int(engine.maxToolCalls.Load())

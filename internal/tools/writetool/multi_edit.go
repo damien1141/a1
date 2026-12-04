@@ -45,6 +45,35 @@ const (
 	multiEditMaxEdits = 30
 )
 
+// multiEditDetail renders the row header for a batch.
+//
+// The transcript puts Detail straight into the DiffBlock header, so a batch of
+// one file has to come back as a bare path — `edit` does the same, and a batch
+// of one is an edit. Two or more files collapse to a count: listing every path
+// would push the +N -M stat off a narrow terminal, and the body carries the
+// paths anyway.
+func multiEditDetail(edits []editInput) string {
+	seen := map[string]bool{}
+	for _, e := range edits {
+		if p := strings.TrimSpace(e.Path); p != "" {
+			seen[p] = true
+		}
+	}
+	names := make([]string, 0, len(seen))
+	for p := range seen {
+		names = append(names, p)
+	}
+	sort.Strings(names)
+	switch len(names) {
+	case 0:
+		return "multi_edit"
+	case 1:
+		return names[0]
+	default:
+		return fmt.Sprintf("%d files", len(names))
+	}
+}
+
 // MultiEditTool returns the atomic multi-file editor.
 func MultiEditTool() tooldef.Tool {
 	return tooldef.Tool{
@@ -80,14 +109,7 @@ func MultiEditTool() tooldef.Tool {
 		DetailFromArgs: func(input json.RawMessage) string {
 			var in multiEditInput
 			_ = json.Unmarshal(input, &in)
-			if len(in.Edits) == 0 {
-				return "multi_edit"
-			}
-			files := map[string]bool{}
-			for _, e := range in.Edits {
-				files[strings.TrimSpace(e.Path)] = true
-			}
-			return fmt.Sprintf("multi_edit %d edits across %d files", len(in.Edits), len(files))
+			return multiEditDetail(in.Edits)
 		},
 		Run: runMultiEdit,
 	}
@@ -176,8 +198,11 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 		written = append(written, display[abs])
 	}
 
-	// Phase 3: report the diff of each changed file.
-	var body strings.Builder
+	// Phase 3: report one diff per changed file, in the order the files were
+	// first touched. Each block is "Updated <path>." plus that file's diff —
+	// the same shape a single edit produces, repeated, so the transcript's
+	// DiffBlock renders a batch exactly the way it renders one edit.
+	var blocks []string
 	changedFiles, changedEdits := 0, 0
 	for _, abs := range order {
 		if pending[abs] == original[abs] {
@@ -185,8 +210,8 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 		}
 		changedFiles++
 		changedEdits += countEdits(in.Edits, abs)
-		fmt.Fprintf(&body, "Updated %s.\n\n%s\n", display[abs],
-			util.GenerateFileDiff(abs, original[abs], pending[abs], 3))
+		blocks = append(blocks, fmt.Sprintf("Updated %s.\n\n%s",
+			display[abs], util.GenerateFileDiff(abs, original[abs], pending[abs], 3)))
 	}
 	if changedFiles == 0 {
 		return tooldef.Result{
@@ -196,11 +221,11 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 		}, nil
 	}
 
-	head := fmt.Sprintf("Applied %d edit(s) across %d file(s).\n\n", changedEdits, changedFiles)
-	content := head + strings.TrimRight(body.String(), "\n")
+	head := fmt.Sprintf("Applied %d edit(s) across %d file(s).", changedEdits, changedFiles)
+	content := head + "\n\n" + strings.Join(blocks, "\n\n")
 	return tooldef.Result{
 		Content: content,
-		Detail:  fmt.Sprintf("multi_edit: %d files", changedFiles),
+		Detail:  multiEditDetail(in.Edits),
 		Output:  content,
 	}, nil
 }

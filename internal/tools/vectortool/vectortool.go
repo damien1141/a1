@@ -47,6 +47,10 @@ func VectorTool() tooldef.Tool {
 							vectorDefaultLimit,
 						),
 					},
+					"budget": llm.Object{
+						"type":        "integer",
+						"description": "Reply cap in tokens (0 = no cap). Example: 600. Cuts on a line boundary and says so.",
+					},
 					"reindex": llm.Object{
 						"type":        "boolean",
 						"description": "Force rebuild the index before searching.",
@@ -73,6 +77,7 @@ type vectorInput struct {
 	Query   string `json:"query"`
 	Path    string `json:"path,omitempty"`
 	Limit   int    `json:"limit,omitempty"`
+	Budget  int    `json:"budget,omitempty"`
 	Reindex bool   `json:"reindex,omitempty"`
 }
 
@@ -187,15 +192,54 @@ func runVectorSearch(ctx context.Context, input json.RawMessage) (tooldef.Result
 		return tooldef.Result{Content: "No matches found", Detail: "0 results", Output: "No matches found"}, nil
 	}
 
+	// Identifier-part ranking: a chunk that carries the query as a whole
+	// identifier part (`timeout` in `timeoutSeconds`) outranks one that carries
+	// it only as a substring. Bounded at 2x, so a strong semantic match is never
+	// buried by a weak keyword one.
+	vector.BoostByIdentifier(chunks, query)
+
 	content := renderVectorResults(ctx, chunks)
+
+	// Token budget: cap the reply so a broad query cannot flood the context.
+	// Cutting on a line boundary keeps every @file block whole.
+	cut := false
+	if in.Budget > 0 {
+		content, cut = vector.Budget(content, in.Budget)
+	}
+
+	// Low-confidence mark: the dense leg's best score is the honest signal for
+	// "the index has nothing on this". The results are kept (the words may still
+	// have matched) and the reply says so, rather than being emptied.
+	low := false
+	if best, ok := vector.BestCosine(chunks); ok && best < vector.LowConfidenceCosine {
+		low = true
+	}
+
+	var notes []string
+	if low {
+		notes = append(notes, "Low confidence: the best semantic match is weak; treat these as related, not authoritative.")
+	}
+	if cut {
+		notes = append(notes, "(reply truncated to the token budget; raise `budget` or narrow `path`)")
+	}
+	if len(notes) > 0 {
+		content = strings.Join(notes, "\n") + "\n\n" + content
+	}
+
 	detail := fmt.Sprintf("%d vector_search results", len(chunks))
 	return tooldef.Result{Content: content, Detail: detail, Output: content}, nil
 }
 
+// renderVectorResults formats chunks as @file blocks. A prose chunk carries a
+// heading path, which is cited in the header line so the model can quote the
+// section instead of an opaque line range.
 func renderVectorResults(ctx context.Context, chunks []vector.Chunk) string {
 	var sb strings.Builder
 	for _, c := range chunks {
 		sb.WriteString(fmt.Sprintf("@file %s\n", c.Path))
+		if c.Heading != "" {
+			sb.WriteString(fmt.Sprintf("// § %s\n", c.Heading))
+		}
 		sb.WriteString(fmt.Sprintf("// lines %d-%d\n", c.StartLine, c.EndLine))
 		sb.WriteString(c.Text)
 		sb.WriteString("\n\n")

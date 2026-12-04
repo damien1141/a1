@@ -458,12 +458,20 @@ func (c *EngineController) applyMemoryToEngine() {
 	}
 }
 
-// MaxToolCalls returns the per-turn tool-call budget (0 = unlimited) shown
-// in the palette and enforced by the engine. Yolo mode overrides it at
-// enforcement time, so the stored value is untouched by mode switches.
+// MaxToolCalls returns the effective per-turn tool-call budget (0 = unlimited)
+// shown in the palette and enforced by the engine.
+//
+// The engine derives "unlimited" from the LIVE gate, so an unrestricted mode
+// (yolo in any of its shapes, an armed allow-all override) reports 0 here even
+// though the stored/config value is untouched — otherwise the palette showed a
+// cap yolo was not enforcing. c.maxToolCalls stays the user's stored choice and
+// is what a switch back out re-arms.
 func (c *EngineController) MaxToolCalls() int {
 	if c == nil {
 		return 0
+	}
+	if c.engine != nil {
+		return c.engine.MaxToolCalls()
 	}
 	return int(c.maxToolCalls.Load())
 }

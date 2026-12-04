@@ -20,6 +20,8 @@ type Chunk struct {
 	StartLine int       `json:"start_line"`
 	EndLine   int       `json:"end_line"`
 	Text      string    `json:"text"`
+	Heading   string    `json:"heading,omitempty"`
+	Score     float64   `json:"score,omitempty"`
 	Embedding []float32 `json:"embedding,omitempty"`
 }
 
@@ -178,6 +180,7 @@ func (s *Store) Search(ctx context.Context, query []float32, k int) ([]Chunk, er
 
 	out := make([]Chunk, len(scoredChunks))
 	for i, sc := range scoredChunks {
+		sc.chunk.Score = sc.score
 		out[i] = sc.chunk
 	}
 	return out, nil
@@ -277,7 +280,7 @@ func ChunkFiles(ctx context.Context, root string, windowSize, stride int) ([]Chu
 		if strings.HasPrefix(rel, string(filepath.Separator)) {
 			rel = rel[1:]
 		}
-		chunks := ChunkText(string(data), 1, windowSize, stride)
+		chunks := ChunkFile(rel, string(data), 1, windowSize, stride)
 		if len(chunks) > 0 {
 			for i := range chunks {
 				chunks[i].Path = rel
