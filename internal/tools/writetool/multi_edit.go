@@ -36,7 +36,13 @@ var multiEditDescription = `Apply several edits across several files atomically.
 All edits are validated first; if any fails, NOTHING is written. Use for refactors
 that must land together (a rename across call sites). Fields match edit: path,
 old_str, new_str, or start_line/end_line, or fuzzy. Applied in order; later edits
-to one file see earlier ones. Returns per-file diffs.`
+to one file see earlier ones. Returns per-file diffs.
+
+Each edit is one of two shapes, never both:
+- exact text: old_str + new_str (new_str empty deletes the matched text)
+- line range: start_line + end_line + new_str (new_str is REQUIRED; a range with
+  no new_str is rejected, because an empty replacement there is almost always a
+  payload bug, not a delete)`
 
 const (
 	// multiEditMaxEdits bounds one call. Beyond this the model is better off
@@ -141,6 +147,8 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 	pending := make(map[string]string, len(in.Edits))
 	original := make(map[string]string, len(in.Edits))
 	display := make(map[string]string, len(in.Edits))
+	applied := make([]bool, len(in.Edits)) // which edits actually changed their file
+	rels := make([]string, 0, len(in.Edits)) // each edit's path as the caller wrote it
 	var order []string
 
 	for i := range in.Edits {
@@ -148,6 +156,21 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 		rel := strings.TrimSpace(e.Path)
 		if rel == "" {
 			return tooldef.Result{}, fmt.Errorf("edit %d: path is required", i+1)
+		}
+		// rels remembers the caller's own spelling of each edit's path: e.Path
+		// is rewritten to the absolute path below (applyEdit renders
+		// diagnostics against it), so comparing e.Path to abs afterwards would
+		// never match. The summary counts edits by this, not by e.Path.
+		rels = append(rels, rel)
+		// Field validation runs BEFORE any file is read or written, so a
+		// malformed payload can never reach the commit point. The two cases
+		// that matter: a range with no new_str (empty means "delete" for
+		// old_str edits, but a model that asked for a range and forgot the
+		// replacement meant to replace, and the delete is destructive), and
+		// old_str mixed with a range (ambiguous: match inside the range, or
+		// does the range win?).
+		if err := validateEditFields(i+1, e); err != nil {
+			return tooldef.Result{}, err
 		}
 		abs, err := tooldef.ResolveToCwd(ctx, rel)
 		if err != nil {
@@ -173,6 +196,7 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 				"edit %d of %d (%s) failed, so NOTHING was written: %w", i+1, len(in.Edits), rel, err,
 			)
 		}
+		applied[i] = next != pending[abs]
 		pending[abs] = next
 	}
 
@@ -209,7 +233,12 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 			continue
 		}
 		changedFiles++
-		changedEdits += countEdits(in.Edits, abs)
+		rel := display[abs]
+		for i := range in.Edits {
+			if rels[i] == rel && applied[i] {
+				changedEdits++
+			}
+		}
 		blocks = append(blocks, fmt.Sprintf("Updated %s.\n\n%s",
 			display[abs], util.GenerateFileDiff(abs, original[abs], pending[abs], 3)))
 	}
@@ -230,13 +259,24 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 	}, nil
 }
 
-// countEdits reports how many edits targeted abs.
-func countEdits(edits []editInput, abs string) int {
-	n := 0
-	for _, e := range edits {
-		if e.Path == abs {
-			n++
-		}
+// validateEditFields rejects payloads that would otherwise reach the commit
+// point as destructive or ambiguous edits. It runs before any file is read,
+// so a bad batch writes nothing.
+func validateEditFields(n int, e editInput) error {
+	rangeMode := e.StartLine > 0 || e.EndLine > 0
+	hasOld := strings.TrimSpace(e.OldStr) != ""
+	switch {
+	case rangeMode && hasOld:
+		return fmt.Errorf(
+			"edit %d: old_str and start_line/end_line are mutually exclusive — "+
+				"pick exact-text match or a line range, not both", n)
+	case rangeMode && e.NewStr == "":
+		return fmt.Errorf(
+			"edit %d: missing new_str for line range %d-%d — "+
+				"an empty new_str deletes the range; omit old_str for a delete, or supply the replacement",
+			n, e.StartLine, e.EndLine)
+	case !rangeMode && !hasOld:
+		return fmt.Errorf("edit %d: requires old_str, or start_line/end_line", n)
 	}
-	return n
+	return nil
 }
