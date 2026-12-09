@@ -60,7 +60,7 @@ func ReadTool() tooldef.Tool {
 					},
 					"limit": llm.Object{
 						"type":        "integer",
-						"description": fmt.Sprintf("Maximum lines to return (mode=file), capped at %d. Ignored in ls/watch modes.", readDefaultMaxLines),
+						"description": fmt.Sprintf("Maximum lines to return (mode=file), capped at %d. Ignored in watch mode; ls mode forwards it to the lister (which has its own limit/max_depth).", readDefaultMaxLines),
 					},
 					"refresh": llm.Object{
 						"type":        "boolean",

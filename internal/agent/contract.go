@@ -108,7 +108,8 @@ func (engine *Engine) contractTool() tools.Tool {
 				"port:<host>:<port> — open TCP port via nc -z, e.g. port:localhost:5432; " +
 				"screenshot:<name> — visual check: declare it, then capture with browser_read mode=screenshot name:<same name> (first capture becomes the baseline, later ones diff against it); " +
 				"check:<name> — checks defined in config.yaml. " +
-				"Declared checks accumulate for the turn — they cannot be removed, only satisfied.",
+				"For the fixed families (go-build, go-vet, go-test:, pytest:, cargo-test:, …) running the corresponding command normally is what records evidence — no separate declaration step. " +
+				"Declared checks accumulate for the turn and enter the session-scoped task contract (inherited by sub-agents you spawn) — they cannot be removed, only satisfied.",
 			Params: &llm.FunctionParameters{
 				Type: "object",
 				Properties: llm.Object{

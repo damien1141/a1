@@ -374,7 +374,10 @@ func (s *Server) handleFilesWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req filesWriteRequest
-	if err := json.Unmarshal(body, &req); err != nil {
+	// Strict: unknown fields are typos, not data to ignore (B3).
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
 		writeStatus(w, http.StatusBadRequest, "files: bad request: "+err.Error())
 		return
 	}

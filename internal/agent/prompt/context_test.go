@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/damien1141/a1/internal/testutil"
 )
 
 func TestLoadContextFileFromDirPrefersAGENTS(t *testing.T) {
@@ -28,7 +30,7 @@ func TestLoadContextFileFromDirFallsBackToCLAUDE(t *testing.T) {
 }
 
 func TestLoadProjectContextFilesOrder(t *testing.T) {
-	root := t.TempDir()
+	root := testutil.NonRepoDir(t)
 	agentDir := filepath.Join(root, "agent")
 	mid := filepath.Join(root, "proj")
 	cwd := filepath.Join(mid, "nested")
@@ -48,7 +50,7 @@ func TestLoadProjectContextFilesOrder(t *testing.T) {
 }
 
 func TestLoadProjectContextFilesDedupesAgentDir(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.NonRepoDir(t)
 	mustWrite(t, filepath.Join(dir, "AGENTS.md"), "once")
 
 	files := loadProjectContextFiles(dir, dir)

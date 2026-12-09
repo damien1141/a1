@@ -23,10 +23,16 @@ const (
 
 var bashDescription = `Run a shell command and return combined stdout/stderr.
 
-Default (no mode) runs the command in the foreground and waits. Use for build, test,
+Default (no mode, or mode=run) runs the command in the foreground and waits.
+Foreground commands are killed after the timeout — default 300 s, max 3600;
+out-of-range values are clamped, not rejected. Use mode=start for anything
+longer. Use for build, test,
 git, and OS tasks that read/ls/find/grep/edit/write cannot do. Do not use for cat,
 head, tail, ls(1), find(1), grep, or rg — those have dedicated tools. Large output
 is truncated with the retained output written to a temp file.
+Per-call extras: cwd (working directory), env (extra env vars merged over the
+inherited environment), stdin (text piped to the command — avoids heredocs for
+gpg/ssh/psql/REPLs).
 
 Long-running commands (dev servers, watchers) should run in the background:
 - {"command": "npm run dev", "mode": "start"} → starts detached, returns a shell id
@@ -77,7 +83,7 @@ func BashTool() tooldef.Tool {
 					},
 					"timeout": llm.Object{
 						"type":        "integer",
-						"description": "Timeout in seconds, 1-3600 (foreground only; default: 300). Background shells run until killed.",
+						"description": "Foreground timeout in seconds; default 300, clamped to [1, 3600] (out-of-range values clamp, not error). Background shells run until killed.",
 					},
 				},
 				Required: []string{"command"},

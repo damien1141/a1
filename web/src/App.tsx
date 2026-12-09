@@ -3,6 +3,7 @@ import { Menu } from 'lucide-preact';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/ChatArea';
 import { InputBar } from './components/InputBar';
+import { BannerDock, type BannerData } from './components/Banner';
 import { Footer } from './components/Footer';
 import { ToastStack, useToast } from './components/Toast';
 import { CommandPalette, type Command } from './components/CommandPalette';
@@ -100,6 +101,10 @@ export default function App() {
   // lives beside the chat/dashboard and stays while the user works — the
   // one surfaces-level view state that is neither welcome nor overlay.
   const [filesOpen, setFilesOpen] = useState(false);
+  // quoteSeed: one-shot text from the transcript's selection menu (Quote)
+  // into the composer. InputBar consumes it and clears it via
+  // onSeedConsumed, so the same selection can be quoted again.
+  const [quoteSeed, setQuoteSeed] = useState('');
   // The session drawer (chunk 7): collapsed by default at EVERY viewport.
   // It opens from the left-edge hover zone (or the hamburger below lg) and
   // closes on pick / X / Escape / pointer-leave. The hover intent is
@@ -181,6 +186,9 @@ export default function App() {
   const eventSourceRef = useRef<EventSource | null>(null);
   const messagesRef = useRef<Message[]>([]);
   const { toasts, push: pushToast, dismiss: dismissToast } = useToast();
+  // Persistent banner dock (ZCode banner-slot pattern): things that must
+  // stay visible until resolved — toasts are for transient acks only.
+  const [banners, setBanners] = useState<BannerData[]>([]);
 
   useEffect(() => { messagesRef.current = messages; }, [messages]);
 
@@ -211,6 +219,20 @@ export default function App() {
   useEffect(() => {
     const es = api.subscribeEvents();
     eventSourceRef.current = es;
+
+    // Stream health: EventSource reconnects silently, so without this a
+    // dropped connection leaves the transcript stale with no signal. The
+    // banner rides until the stream is re-established (onopen), or until
+    // dismissed by hand.
+    es.onerror = () => {
+      setBanners(prev => prev.some(x => x.id === 'stream') ? prev : [
+        ...prev,
+        { id: 'stream', tone: 'error', message: 'Live stream interrupted — reconnecting…' },
+      ]);
+    };
+    es.onopen = () => {
+      setBanners(prev => prev.filter(x => x.id !== 'stream'));
+    };
 
     // belongsHere decides whether a live event belongs to the tab's current
     // conversation. A turn started from THIS tab (currentSession '' at send
@@ -900,6 +922,11 @@ export default function App() {
                 sessionKey={currentSession}
                 onRegenerate={regenerate}
                 onEditUser={editUser}
+                onQuote={setQuoteSeed}
+              />
+              <BannerDock
+                banners={banners}
+                onDismiss={id => setBanners(prev => prev.filter(x => x.id !== id))}
               />
               <InputBar
                 onSend={send}
@@ -911,6 +938,8 @@ export default function App() {
                 onSlashCommand={onSlashCommand}
                 filesOpen={filesOpen}
                 onToggleFiles={() => setFilesOpen(v => !v)}
+                seed={quoteSeed}
+                onSeedConsumed={() => setQuoteSeed('')}
               />
               {/* Footer chrome sits BELOW the composer + tips so the input
                   stays the bottom-most interactive element's neighbor and

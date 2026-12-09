@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/damien1141/a1/internal/components"
+	"github.com/damien1141/a1/internal/testutil"
 	"github.com/damien1141/a1/internal/util/diffreview"
 )
 
@@ -113,7 +114,7 @@ func TestPane_OutOfRangeCursorAndNonRepo_Negative(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
-	empty := t.TempDir()
+	empty := testutil.NonRepoDir(t)
 	p.OpenGit(empty, nil)
 	require.True(t, p.Active())
 	require.Empty(t, p.rows)

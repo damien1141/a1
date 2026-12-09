@@ -20,7 +20,7 @@ import (
 const scheduleGuidance = `Create, list, or cancel durable wake-up schedules (they survive restarts and fire while a daemon like a1 serve is running).
 
 Pick ONE trigger per schedule:
-- cron: 5-field expression, minute granularity — "30 3 * * *" (03:30 daily), "*/20 * * * *" (every 20 min), "0 22 * * 1-5" (22:00 weekdays).
+- cron: 5-field expression, minute granularity, evaluated in the daemon's local timezone — "30 3 * * *" (03:30 daily), "*/20 * * * *" (every 20 min), "0 22 * * 1-5" (22:00 weekdays).
 - fixed_rate: duration like "15m" or "2h" — fires repeatedly.
 - one_time: RFC3339 timestamp like "2026-12-01T09:00:00Z" — fires once, then disables.
 
@@ -72,7 +72,7 @@ func ScheduleTool(deps Deps) tooldef.Tool {
 					},
 					"cron": llm.Object{
 						"type":        "string",
-						"description": "create only: 5-field cron expression (mutually exclusive with fixed_rate / one_time).",
+						"description": "create only: 5-field cron expression, evaluated in the daemon's local timezone (mutually exclusive with fixed_rate / one_time).",
 					},
 					"fixed_rate": llm.Object{
 						"type":        "string",
@@ -88,7 +88,7 @@ func ScheduleTool(deps Deps) tooldef.Tool {
 					},
 					"role": llm.Object{
 						"type":        "string",
-						"description": "create only: explore | review | worker (default worker — headless-strict, full tools).",
+						"description": "create only: explore | review | worker (default worker — headless-strict: full toolset, but anything requiring approval is denied).",
 						"enum":        []string{"explore", "review", "worker"},
 					},
 					"timeout_sec": llm.Object{

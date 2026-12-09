@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/damien1141/a1/internal/testutil"
 	"github.com/damien1141/a1/internal/tools/tooldef"
 )
 
@@ -56,7 +57,7 @@ func TestGitBashPaths(t *testing.T) {
 // Windows the stub drops the .exe, since LookPath has no PATHEXT to lean on.
 func fakeGitTree(t *testing.T, withBash bool) (bash string) {
 	t.Helper()
-	root := t.TempDir()
+	root := testutil.ExecDir(t)
 	cmd := filepath.Join(root, "cmd")
 	require.NoError(t, os.MkdirAll(cmd, 0o755))
 	git := "git"

@@ -9,14 +9,16 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/damien1141/a1/internal/testutil"
 )
 
 func TestGitBranchOutsideRepo(t *testing.T) {
-	assert.Empty(t, GitBranch(t.Context(), t.TempDir()), "non-git dir has no branch")
+	assert.Empty(t, GitBranch(t.Context(), testutil.NonRepoDir(t)), "non-git dir has no branch")
 }
 
 func TestPathWithBranchOutsideRepo(t *testing.T) {
-	plain := t.TempDir()
+	plain := testutil.NonRepoDir(t)
 	assert.Equal(t, ShortPath(plain), PathWithBranch(plain), "no branch suffix outside git")
 }
 

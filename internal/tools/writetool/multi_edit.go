@@ -39,7 +39,8 @@ old_str, new_str, or start_line/end_line, or fuzzy. Applied in order; later edit
 to one file see earlier ones. Returns per-file diffs.
 
 Each edit is one of two shapes, never both:
-- exact text: old_str + new_str (new_str empty deletes the matched text)
+- exact text: old_str + new_str (new_str empty deletes the matched text;
+  replace_all: true replaces every occurrence instead of requiring uniqueness)
 - line range: start_line + end_line + new_str (new_str is REQUIRED; a range with
   no new_str is rejected, because an empty replacement there is almost always a
   payload bug, not a delete)`
@@ -98,12 +99,13 @@ func MultiEditTool() tooldef.Tool {
 						"items": llm.Object{
 							"type": "object",
 							"properties": llm.Object{
-								"path":       llm.Object{"type": "string", "description": "File path."},
-								"old_str":    llm.Object{"type": "string", "description": "Exact text to replace (omit for a line range)."},
-								"new_str":    llm.Object{"type": "string", "description": "Replacement text; empty deletes."},
-								"start_line": llm.Object{"type": "integer", "description": "1-based inclusive first line to replace."},
-								"end_line":   llm.Object{"type": "integer", "description": "1-based inclusive last line to replace."},
-								"fuzzy":      llm.Object{"type": "boolean", "description": "Match ignoring leading whitespace."},
+								"path":        llm.Object{"type": "string", "description": "File path."},
+								"old_str":     llm.Object{"type": "string", "description": "Exact text to replace (omit for a line range)."},
+								"new_str":     llm.Object{"type": "string", "description": "Replacement text; empty deletes."},
+								"start_line":  llm.Object{"type": "integer", "description": "1-based inclusive first line to replace."},
+								"end_line":    llm.Object{"type": "integer", "description": "1-based inclusive last line to replace."},
+								"fuzzy":       llm.Object{"type": "boolean", "description": "Match ignoring leading/trailing whitespace."},
+								"replace_all": llm.Object{"type": "boolean", "description": "Replace every occurrence of old_str instead of requiring uniqueness."},
 							},
 							"required": []string{"path"},
 						},
@@ -147,7 +149,7 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 	pending := make(map[string]string, len(in.Edits))
 	original := make(map[string]string, len(in.Edits))
 	display := make(map[string]string, len(in.Edits))
-	applied := make([]bool, len(in.Edits)) // which edits actually changed their file
+	applied := make([]bool, len(in.Edits))   // which edits actually changed their file
 	rels := make([]string, 0, len(in.Edits)) // each edit's path as the caller wrote it
 	var order []string
 
@@ -169,7 +171,7 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 		// replacement meant to replace, and the delete is destructive), and
 		// old_str mixed with a range (ambiguous: match inside the range, or
 		// does the range win?).
-		if err := validateEditFields(i+1, e); err != nil {
+		if err := validateEditFields(fmt.Sprintf("edit %d", i+1), e); err != nil {
 			return tooldef.Result{}, err
 		}
 		abs, err := tooldef.ResolveToCwd(ctx, rel)
@@ -261,22 +263,34 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 
 // validateEditFields rejects payloads that would otherwise reach the commit
 // point as destructive or ambiguous edits. It runs before any file is read,
-// so a bad batch writes nothing.
-func validateEditFields(n int, e editInput) error {
+// so a bad batch writes nothing. Both edit surfaces call it — single edit with
+// label "edit", batch with "edit N" — so the two tools cannot drift into
+// accepting what the other rejects.
+//
+// hasOld tests the raw string, not its trimmed form: a whitespace-only old_str
+// (say, "\n" to clear blank lines) is real text, and only a truly absent
+// old_str is a payload bug.
+func validateEditFields(label string, e editInput) error {
 	rangeMode := e.StartLine > 0 || e.EndLine > 0
-	hasOld := strings.TrimSpace(e.OldStr) != ""
+	hasOld := e.OldStr != ""
 	switch {
 	case rangeMode && hasOld:
 		return fmt.Errorf(
-			"edit %d: old_str and start_line/end_line are mutually exclusive — "+
-				"pick exact-text match or a line range, not both", n)
+			"%s: old_str and start_line/end_line are mutually exclusive — "+
+				"pick exact-text match or a line range, not both", label)
+	case (e.StartLine < 0 || e.EndLine < 0) && !rangeMode:
+		return fmt.Errorf(
+			"%s: start_line/end_line must be >= 1, got %d/%d", label, e.StartLine, e.EndLine)
 	case rangeMode && e.NewStr == "":
 		return fmt.Errorf(
-			"edit %d: missing new_str for line range %d-%d — "+
+			"%s: missing new_str for line range %d-%d — "+
 				"an empty new_str deletes the range; omit old_str for a delete, or supply the replacement",
-			n, e.StartLine, e.EndLine)
+			label, e.StartLine, e.EndLine)
+	case rangeMode && e.ReplaceAll:
+		return fmt.Errorf(
+			"%s: replace_all needs old_str to match on — it has no meaning with start_line/end_line", label)
 	case !rangeMode && !hasOld:
-		return fmt.Errorf("edit %d: requires old_str, or start_line/end_line", n)
+		return fmt.Errorf("%s: requires old_str, or start_line/end_line", label)
 	}
 	return nil
 }

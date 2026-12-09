@@ -79,7 +79,7 @@ func CalendarTool(deps Deps) tooldef.Tool {
 					},
 					"from": llm.Object{
 						"type":        "string",
-						"description": "range only: window start, YYYY-MM-DD (an RFC3339 instant is accepted too).",
+						"description": "range only: window start, YYYY-MM-DD (an RFC3339 instant is accepted too); the window is capped at 400 days.",
 					},
 					"to": llm.Object{
 						"type":        "string",

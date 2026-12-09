@@ -98,7 +98,7 @@ func SearchTool() tooldef.Tool {
 					},
 					"limit": llm.Object{
 						"type":        "integer",
-						"description": fmt.Sprintf("Max files to return. Default %d.", searchDefaultLimit),
+						"description": fmt.Sprintf("Max files to return. Default %d (50 in listing mode).", searchDefaultLimit),
 					},
 					"glob": llm.Object{
 						"type":        "string",

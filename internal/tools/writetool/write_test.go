@@ -126,3 +126,26 @@ func TestWriteTool_SchemaHasModeEnum(t *testing.T) {
 	enum, _ := modeParam["enum"].([]string)
 	require.Equal(t, []string{"write", "edit"}, enum)
 }
+
+func TestRunWrite_ModeEditReplaceAll(t *testing.T) {
+	// The write surface carries replace_all through to the shared edit handler.
+	dir := t.TempDir()
+	path := filepath.Join(dir, "out.txt")
+	require.NoError(t, os.WriteFile(path, []byte("a := 1\na := 1\n"), 0o644))
+
+	tool := WriteTool()
+	b, _ := json.Marshal(map[string]any{
+		"mode":        "edit",
+		"path":        path,
+		"old_str":     "a := 1",
+		"new_str":     "a := 2",
+		"replace_all": true,
+	})
+	out, err := tool.Run(t.Context(), b)
+	require.NoError(t, err)
+	require.Contains(t, out.Content, "Updated")
+
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "a := 2\na := 2\n", string(got))
+}

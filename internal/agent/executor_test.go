@@ -15,12 +15,13 @@ import (
 	"github.com/damien1141/a1/internal/llm"
 	"github.com/damien1141/a1/internal/permission"
 	"github.com/damien1141/a1/internal/session"
+	"github.com/damien1141/a1/internal/testutil"
 	"github.com/damien1141/a1/internal/tools"
 )
 
 func loadExt(t *testing.T, mainGo string) *extension.Runner {
 	t.Helper()
-	root := t.TempDir()
+	root := testutil.ExecDir(t)
 	extDir := filepath.Join(root, "test")
 	require.NoError(t, extension.Materialize(t.Context(), extDir, "test", "0.0.1", mainGo))
 	r, warns, err := extension.Load(root, "")

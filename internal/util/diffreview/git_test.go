@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/damien1141/a1/internal/testutil"
 )
 
 func newGitRepo(t *testing.T) string {
@@ -75,7 +77,7 @@ func TestLoadGitMissingRepo(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
-	_, err := LoadGit(t.Context(), t.TempDir(), nil)
+	_, err := LoadGit(t.Context(), testutil.NonRepoDir(t), nil)
 	require.Error(t, err)
 	// git answers with a warning plus the whole `git diff` usage dump; the status
 	// bar gets the warning and the next step, not 4 KB of options.

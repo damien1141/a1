@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/damien1141/a1/internal/testutil"
 	"github.com/damien1141/a1/internal/tools/tooldef"
 )
 
@@ -87,39 +88,29 @@ func TestRunDiagnostics_TypeErrorIsReported_Positive(t *testing.T) {
 	assert.NotContains(t, res.Content, "clean")
 }
 
-// TestRunDiagnostics_NonGoWorkspace_Negative: outside a module the tool says so
-// plainly instead of surfacing "cannot find main module" as a code failure.
-//
-// The test verifies the tool reports "no go.mod" when run in a directory that
-// is not a Go module. Since t.TempDir() creates dirs under the project root
-// (because TMPDIR is set), we test the hasGoMod function directly and also
-// verify the error message path by calling runDiagnostics with a context
-// that has no cwd set (which will use os.Getwd and find the project's go.mod).
-// The real test is that hasGoMod returns false for a non-module dir.
+// TestRunDiagnostics_NonGoWorkspace_Negative: outside a module the tool says
+// so plainly instead of surfacing "cannot find main module" as a code failure.
+// hasGoMod is checked both ways: the test's own package dir is inside the repo
+// (the parent walk finds go.mod), and a NonRepoDir is outside any repo (no
+// go.mod).
 func TestRunDiagnostics_NonGoWorkspace_Negative(t *testing.T) {
-	// Create a temp dir
-	dir := t.TempDir()
-	
-	// The temp dir is under the project root, so hasGoMod will find the
-	// project's go.mod. To test the non-module case, we need to verify
-	// that hasGoMod returns true (because of the parent) and that the
-	// tool would report "no go.mod" if hasGoMod returned false.
-	// We can't easily create a dir outside the project in a test,
-	// so we test the logic directly.
-	
-	// Verify hasGoMod finds the project's go.mod (this proves the parent walk works)
-	require.True(t, hasGoMod(dir), "temp dir under project should find parent go.mod")
-	
-	// The real test: verify that if we could get hasGoMod to return false,
-	// the tool would report "no go.mod". We do this by testing the
-	// error message format directly.
+	// hasGoMod walks up from a root looking for go.mod. The test's own
+	// package dir is always inside the repo (independent of GOTMPDIR), so it
+	// proves the parent walk; a NonRepoDir is guaranteed outside any repo,
+	// proving the no-module case directly.
+	cwd, err := os.Getwd()
+	require.NoError(t, err)
+	require.True(t, hasGoMod(cwd), "the package dir is under the project, so hasGoMod should find the project go.mod")
+	require.False(t, hasGoMod(testutil.NonRepoDir(t)), "a dir outside any repo has no go.mod")
+
+	// The tool reports "no go.mod" for a non-module workspace.
 	result := tooldef.Result{
 		Content: "diagnostics: no go.mod under /some/path — nothing to type-check. " +
 			"This tool only understands Go modules; other languages need their own checker.",
 		Detail: "diagnostics: not a Go module",
 		Output: "no go.mod",
 	}
-	
+
 	assert.Contains(t, result.Content, "no go.mod")
 	assert.Contains(t, result.Content, "only understands Go")
 }

@@ -170,3 +170,36 @@ func TestEdit_ExactMatchStillWorks_Negative(t *testing.T) {
 	assert.Contains(t, string(got), "println(\"B\")")
 	assert.NotContains(t, string(got), "println(\"b\")")
 }
+
+// TestEdit_FuzzyIgnoresTrailingWhitespace_Positive: the whitespace-only
+// diagnostic compares with TrimSpace on both sides, so fuzzy must tolerate
+// trailing space too. Before, fuzzy ignored leading whitespace only, and this
+// exact case failed after the diagnostic suggested retrying with fuzzy.
+func TestEdit_FuzzyIgnoresTrailingWhitespace_Positive(t *testing.T) {
+	content := "func alpha() {\n\tprintln(\"a\")   \n}\n" // trailing spaces on line 2
+	path, ctx := writeTemp(t, content)
+
+	_, err := runEditJSON(t, ctx, map[string]any{
+		"path":    path,
+		"old_str": "func alpha() {\n\tprintln(\"a\")\n}",
+		"new_str": "func alpha() {\n\tprintln(\"A\")\n}",
+		"fuzzy":   true,
+	})
+	require.NoError(t, err)
+
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "func alpha() {\n\tprintln(\"A\")\n}\n", string(got))
+}
+
+// TestEditMissRender_FuzzySetDoesNotSuggestFuzzy: with fuzzy already on, the
+// report must not send the model in a circle.
+func TestEditMissRender_FuzzySetDoesNotSuggestFuzzy(t *testing.T) {
+	miss := editMiss{
+		whitespaceOnly: true,
+		candidates:     []editCandidate{{Line: 1, Text: "x", Note: "same text, different whitespace"}},
+	}
+	got := miss.render("f.go", "old", true)
+	assert.Contains(t, got, "already on")
+	assert.NotContains(t, got, "set \"fuzzy\"")
+}

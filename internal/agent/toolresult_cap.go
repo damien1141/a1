@@ -44,7 +44,12 @@ const (
 // answer, not a saving: the model asked for that file and would have to re-read
 // it, paying twice. Output-producing tools (bash, fetch, search) are the ones
 // whose tail is representative; file-content tools are not.
-func truncateToolResultForModel(toolName, content string, readable bool) string {
+//
+// artifactPath, when non-empty, names a file holding the FULL result (the
+// caller persisted it via internal/artifacts before the cut). The marker then
+// offers retrieval as the first move: the tail is a preview, not the only
+// remaining copy.
+func truncateToolResultForModel(toolName, content string, readable bool, artifactPath string) string {
 	if readable || len(content) <= maxToolResultChars {
 		return content
 	}
@@ -63,11 +68,17 @@ func truncateToolResultForModel(toolName, content string, readable bool) string 
 	keptLines := strings.Count(tail, "\n") + 1
 	dropped := totalLines - keptLines
 
+	retrieval := "re-run with a narrower command, or pipe through `head`/`tail`/`grep` if you need a specific part"
+	if artifactPath != "" {
+		retrieval = fmt.Sprintf(
+			"read %s to retrieve all of it, or re-run with a narrower command / pipe through `head`/`tail`/`grep` for a specific part",
+			artifactPath,
+		)
+	}
 	marker := fmt.Sprintf(
 		"[%s output truncated for context: showing the last %d of %d lines (%d dropped, %d of %d bytes kept). "+
-			"The full output is still visible to the user; re-run with a narrower command, or pipe through "+
-			"`head`/`tail`/`grep` if you need a specific part.]\n\n",
-		toolName, keptLines, totalLines, dropped, len(tail), len(content),
+			"The full output is still visible to the user; %s.]\n\n",
+		toolName, keptLines, totalLines, dropped, len(tail), len(content), retrieval,
 	)
 
 	return marker + tail

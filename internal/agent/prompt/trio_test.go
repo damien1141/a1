@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/damien1141/a1/internal/testutil"
 )
 
 // ---------- differential ----------
@@ -46,17 +48,17 @@ func TestMCPBlockMatchesGoldenLiteral_Differential(t *testing.T) {
 func TestBuildCwdInterpolationVsReplaceAll_Differential(t *testing.T) {
 	// Keep every environment input constant: an isolated HOME (so ~/.a1 has
 	// no AGENTS.md) and an isolated TMPDIR base for the two cwds.
-	home := t.TempDir()
+	home := testutil.NonRepoDir(t)
 	t.Setenv("HOME", home)
 	t.Setenv("TMPDIR", home)
 
-	d1 := t.TempDir()
+	d1 := testutil.NonRepoDir(t)
 	t.Chdir(d1)
 	out1 := Build("", false, 0, nil)
 	require.Contains(t, out1, "- Current directory: "+d1, "cwd must be interpolated into the prompt")
 	require.Contains(t, out1, "- Workspace: \n", "no .git ancestor means an empty workspace")
 
-	d2 := t.TempDir()
+	d2 := testutil.NonRepoDir(t)
 	t.Chdir(d2)
 	out2 := Build("", false, 0, nil)
 	require.Contains(t, out2, "- Current directory: "+d2)
@@ -165,7 +167,7 @@ func TestLoadContextFileUnreadableCandidates_Negative(t *testing.T) {
 
 	// The walk over a cwd chain containing unreadable-only dirs and a
 	// nonexistent agentDir yields no files without panicking.
-	chain := t.TempDir()
+	chain := testutil.NonRepoDir(t)
 	nested := filepath.Join(chain, "a", "b")
 	require.NoError(t, os.MkdirAll(nested, 0o755))
 	require.NoError(t, os.Mkdir(filepath.Join(chain, "a", "AGENTS.md"), 0o755))

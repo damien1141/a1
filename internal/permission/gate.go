@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/damien1141/a1/internal/artifacts"
 	"regexp"
 	"strings"
 	"time"
@@ -685,6 +686,41 @@ func (g *StaticGate) checkBash(ctx context.Context, req Request) (Decision, stri
 			}
 		}
 	}
+	// Chained commands: classify each top-level segment on its own and let
+	// the worst verdict win. Any denied segment denies; every segment
+	// allowlisted allows — `git status && ls` no longer pays a classifier
+	// round-trip (or an Ask) for two innocuous commands. A segment with its
+	// own control syntax (substitution, redirect, backtick) or one no list
+	// recognizes leaves the chain undecided and falls through to the
+	// ambiguity zone with the full command intact.
+	if segs := splitBashSegments(cmd); len(segs) > 1 {
+		chainAllowed := true
+		for _, seg := range segs {
+			if hasBashControlSyntax(seg) {
+				chainAllowed = false
+				break
+			}
+			for _, re := range g.bashDeny {
+				if re.MatchString(seg) {
+					return Deny, "bash denied by policy: segment matches " + re.String()
+				}
+			}
+			segAllowed := false
+			for _, re := range g.bashAllow {
+				if re.MatchString(seg) {
+					segAllowed = true
+					break
+				}
+			}
+			if !segAllowed {
+				chainAllowed = false
+				break
+			}
+		}
+		if chainAllowed {
+			return Allow, ""
+		}
+	}
 	// Containment substitutes for approval: when OS-level sandboxing is
 	// enforcing, an Ask-eligible command is already contained — writes land
 	// inside the workspace/caches or fail, network egress follows the
@@ -800,6 +836,12 @@ func (g *StaticGate) checkRead(req Request) (Decision, string) {
 		return Allow, ""
 	}
 	for _, p := range req.Paths {
+		// Saved tool results (~/.a1/artifacts) are readable by design: the
+		// truncation marker names the path and expects the model to pull the
+		// full result back. The harness stored it, the model is retrieving it.
+		if artifacts.IsArtifactPath(p) {
+			continue
+		}
 		if IsSensitivePath(p, g.Policy.SensitivePathDeny) {
 			return Deny, "read of sensitive path denied: " + p
 		}

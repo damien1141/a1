@@ -3,6 +3,7 @@ package browsertool
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -70,7 +71,7 @@ func TestNewScreenshotPath_PerCallUniqueness(t *testing.T) {
 	defer cleanup2(true)
 
 	assert.NotEqual(t, p1, p2, "two screenshot calls must produce different paths")
-	assert.True(t, strings.HasPrefix(p1, "/tmp/a1-screenshot-"),
+	assert.True(t, strings.HasPrefix(filepath.Base(p1), "a1-screenshot-"),
 		"path should use the a1-screenshot- prefix, got %s", p1)
 	assert.True(t, strings.HasSuffix(p1, ".png"),
 		"path should end with .png, got %s", p1)

@@ -33,3 +33,4 @@ ext/rust/Cargo.lock
 
 # project-local a1 state
 .a1/
+.gotmp/

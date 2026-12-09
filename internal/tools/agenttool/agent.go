@@ -21,7 +21,7 @@ const agentLaunchGuidance = `Launch a specialized sub-agent. Pick a role:
 
 - explore (default): no write/edit; full bash except hard denies. Multi-hop recon / unknown location — keep tool noise out of this context.
 - review: same tools as explore; diffs, checks, quality/security report — do not edit.
-- worker: read/write/edit + bash; implement a scoped, self-contained change and verify. Workers above the depth floor can spawn their own worker sub-agents. Not for open-ended exploration.
+- worker: read/write/edit + bash; implement a scoped, self-contained change and verify. Workers may spawn their own worker sub-agents up to the configured nesting-depth ceiling; beyond it, spawns are rejected. Not for open-ended exploration.
 
 When NOT to use any sub-agent:
 - Exact file path already known — use read yourself
@@ -256,8 +256,9 @@ func agentWaitTool(deps AgentDeps) tooldef.Tool {
 			Name: "agent_wait",
 			Description: `Block until a sub-agent job reaches a terminal status and return its result.md summary.
 
-timeout_sec only limits how long this wait blocks — it does NOT cancel the job.
-Use agent_cancel to stop a running job.`,
+The returned summary is truncated to 12 KB; the response carries result_path —
+the full result.md lives on disk there. timeout_sec only limits how long this
+wait blocks — it does NOT cancel the job. Use agent_cancel to stop a running job.`,
 			Params: &llm.FunctionParameters{
 				Type: "object",
 				Properties: llm.Object{
@@ -330,7 +331,8 @@ func agentCancelTool(deps AgentDeps) tooldef.Tool {
 				Type: "object",
 				Properties: llm.Object{
 					"job_id": llm.Object{
-						"type": "string",
+						"type":        "string",
+						"description": "Job id from agent_spawn.",
 					},
 				},
 				Required: []string{"job_id"},

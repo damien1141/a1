@@ -367,6 +367,10 @@ func fetchOne(ctx context.Context, url string, opts fetchOptions) fetchResult {
 	// client timeout is the only bound on a peer that never responds.
 	client := &http.Client{
 		Timeout: fetchDefaultTimeout,
+		// SSRF guard (T1): every dial — original URL and every redirect
+		// hop — goes through the validating dialer. Loopback and RFC1918
+		// stay reachable (self-hosted SearXNG); metadata/link-local do not.
+		Transport: guardedTr,
 	}
 	// Wire the redirect policy. follow = Go default (no CheckRedirect). manual
 	// returns the 3xx response so the agent sees the Location. none errors on
@@ -445,6 +449,14 @@ func fetchOne(ctx context.Context, url string, opts fetchOptions) fetchResult {
 		res.bodyText = bodyStr
 	default:
 		res.bodyText = fmt.Sprintf("[binary %s %d bytes]", res.contentType, len(body))
+	}
+
+	// Output guard (T2): the web is the only source of content from a
+	// stranger. An advisory marker rides on top when the model-visible
+	// text carries embedded-instruction or credential shapes; clean
+	// content stays byte-identical.
+	if inj, sec := scanOutputGuard(res.bodyText); len(inj) > 0 || len(sec) > 0 {
+		res.bodyText = guardAdvisory(inj, sec) + res.bodyText
 	}
 
 	res.elapsed = time.Since(startedAt)

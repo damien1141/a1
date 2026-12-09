@@ -43,9 +43,9 @@ var sandboxTools = []sandboxTool{
 	},
 	{
 		name: "edit",
-		stub: `path, old_str, new_str`,
-		doc:  `Replace old_str with new_str in path (must be unique in the file; empty new_str deletes). Same tool as write(mode="edit").`,
-		args: `{"path": path, "old_str": old_str, "new_str": new_str, "mode": "edit"}`,
+		stub: `path, old_str, new_str, replace_all=False`,
+		doc:  `Replace old_str with new_str in path (unique match by default; replace_all=True replaces every occurrence; empty new_str deletes). Same tool as write(mode="edit").`,
+		args: `{"path": path, "old_str": old_str, "new_str": new_str, "replace_all": replace_all, "mode": "edit"}`,
 	},
 	{
 		name: "search",

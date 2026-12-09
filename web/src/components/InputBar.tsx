@@ -25,12 +25,27 @@ interface Props {
   // reads as pressed while the pane is up. Omit both to hide it.
   filesOpen?: boolean;
   onToggleFiles?: () => void;
+  // seed is a one-shot text injection from outside (the transcript's
+  // selection menu quotes text here). When it changes to a non-empty
+  // string, the text is appended to the composer and onSeedConsumed must
+  // clear it, so the same quote can be re-quoted.
+  seed?: string;
+  onSeedConsumed?: () => void;
 }
 
-export function InputBar({ onSend, onCancel, streaming, welcome = false, persona = null, slashCommands = [], onSlashCommand, filesOpen, onToggleFiles }: Props) {
+export function InputBar({ onSend, onCancel, streaming, welcome = false, persona = null, slashCommands = [], onSlashCommand, filesOpen, onToggleFiles, seed, onSeedConsumed }: Props) {
   const [text, setText] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [showSlash, setShowSlash] = useState(false);
+
+  // One-shot quote injection (selection menu → composer). The seed is
+  // consumed immediately so re-quoting the same text re-fires.
+  useEffect(() => {
+    if (!seed) return;
+    setText(t => (t ? t + '\n' + seed : seed));
+    textareaRef.current?.focus();
+    onSeedConsumed?.();
+  }, [seed]);
 
   // Auto-resize textarea.
   useEffect(() => {

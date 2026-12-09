@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/damien1141/a1/internal/testutil"
 )
 
 func TestBranchesListsLocalAndRemote(t *testing.T) {
@@ -65,7 +67,7 @@ func TestBranchesGoneUpstream(t *testing.T) {
 
 func TestBranchesOutsideRepo(t *testing.T) {
 	requireGit(t)
-	_, err := Branches(t.Context(), t.TempDir())
+	_, err := Branches(t.Context(), testutil.NonRepoDir(t))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a git repository")
 }

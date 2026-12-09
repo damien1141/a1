@@ -48,6 +48,7 @@ a1 update         install the latest release (see 'a1 update --help')
 a1 run -p "..."   run one agent loop headlessly (see 'a1 run --help')
 a1 eval …        score stored sessions / replay / golden set (see 'a1 eval --help')
 a1 sessions list  list persisted sessions for this directory
+a1 doctor         run deterministic install diagnostics (config, providers, vault)
 a1 mcp …          manage MCP servers (see 'a1 mcp --help')
 a1 plugin …          install/list/update/remove extensions (see 'a1 plugin --help')`,
 		Flags: []cli.Flag{
@@ -77,6 +78,7 @@ a1 plugin …          install/list/update/remove extensions (see 'a1 plugin --h
 		&stoatCommand,
 		&discordCommand,
 		&evalCommand,
+		&doctorCommand,
 	)
 	return r
 }

@@ -25,6 +25,12 @@
   --moss: 74 107 74;
   --hairline: 216 207 190;
   --on-seal: 255 255 255;
+  /* Transcript role hues (ZCode trajectory tokens, adapted to the warm
+     palette): tool-call names and reasoning carry a quiet hue so a long
+     session reads by role at a glance — amber for the call, violet for
+     the thought. */
+  --tool: 176 92 16;
+  --think: 122 88 186;
 }
 
 [data-theme="dark"] {
@@ -42,6 +48,8 @@
   --moss: 134 172 134;
   --hairline: 59 53 44;
   --on-seal: 27 24 20;
+  --tool: 224 162 92;
+  --think: 170 148 224;
 }
 
 :root {
@@ -516,6 +524,24 @@ kbd {
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* ---- State chips -------------------------------------------------------
+   ZCode's state language: soft surface + foreground pair, never a loud
+   border or fill — and one treatment per state. The permission prompt's
+   waiting badge and any future "waiting on you" indicator share it. Shape
+   and weight live here; color pairs come from Tailwind utilities
+   (bg-moss/10 text-moss) so both themes keep working. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 3px;
+  padding: 0.125rem 0.375rem;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 /* ---- Tool clusters (every tool run renders as one dropdown) ---------- */

@@ -99,6 +99,21 @@ func countingTool(runs *atomic.Int32) tools.Tool {
 	}
 }
 
+// admitGate approves every tool call. Unlike permission.AllowAll it is not an
+// "unrestricted" shape — permission.Unrestricted reads AllowAll, an armed
+// SessionAllowGate, or a yolo/dangerously StaticGate as unlimited and lifts
+// the round cap — so the maxRounds cap still applies under admitGate. The
+// round-cap tests use it to permit tools without tripping the yolo exemption.
+type admitGate struct{}
+
+func (admitGate) Check(context.Context, permission.Request) (permission.Decision, string) {
+	return permission.Allow, ""
+}
+
+func (admitGate) Admit(context.Context, permission.Request) (permission.Decision, string) {
+	return permission.Allow, ""
+}
+
 func newRoundTestEngine(t *testing.T, serverURL string, runs *atomic.Int32, maxRounds int) *Engine {
 	t.Helper()
 	sess, err := NewSession(WithCwd(t.TempDir()))
@@ -106,7 +121,7 @@ func newRoundTestEngine(t *testing.T, serverURL string, runs *atomic.Int32, maxR
 	engine, err := NewEngine(
 		llm.ModelConfig{Name: "fake", BaseURL: serverURL, APIKey: "x"},
 		sess,
-		WithGate(permission.AllowAll{}),
+		WithGate(admitGate{}),
 		WithTools([]tools.Tool{countingTool(runs)}),
 		WithMaxRounds(maxRounds),
 	)
@@ -167,6 +182,40 @@ func TestLoopMaxRoundsDoesNotExecuteExtraToolRound(t *testing.T) {
 	require.Equal(t, 2, assistantToolRounds)
 }
 
+// TestLoopMaxRoundsUnlimitedUnderYolo pins the yolo exemption: under an
+// unrestricted gate the round cap is lifted, so a turn runs past maxRounds
+// until the model stops requesting tools — no ErrMaxRounds. This is the
+// --yolo "unlimited tool calls" promise; without it a yolo run still
+// dead-ended at the default 64-round cap.
+func TestLoopMaxRoundsUnlimitedUnderYolo(t *testing.T) {
+	server, requests := fakeToolSequenceServer(5)
+	defer server.Close()
+
+	var runs atomic.Int32
+	sess, err := NewSession(WithCwd(t.TempDir()))
+	require.NoError(t, err)
+	engine, err := NewEngine(
+		llm.ModelConfig{Name: "fake", BaseURL: server.URL, APIKey: "x"},
+		sess,
+		WithGate(permission.AllowAll{}),
+		WithTools([]tools.Tool{countingTool(&runs)}),
+		WithMaxRounds(2),
+	)
+	require.NoError(t, err)
+
+	var lastErr error
+	for ev, err := range engine.Loop(t.Context(), "go", LoopOpts{}) {
+		_ = ev
+		if err != nil {
+			lastErr = err
+			break
+		}
+	}
+	require.NoError(t, lastErr, "yolo must lift the round cap, not stop at it")
+	require.Equal(t, int32(5), runs.Load(), "all 5 tool rounds run past the 2-round cap")
+	require.Equal(t, int32(6), requests.Load())
+}
+
 func TestLoopContinueAskGrantsAnotherBudget(t *testing.T) {
 	server, _ := fakeToolSequenceServer(-1)
 	defer server.Close()
@@ -177,7 +226,7 @@ func TestLoopContinueAskGrantsAnotherBudget(t *testing.T) {
 	engine, err := NewEngine(
 		llm.ModelConfig{Name: "fake", BaseURL: server.URL, APIKey: "x"},
 		sess,
-		WithGate(permission.AllowAll{}),
+		WithGate(admitGate{}),
 		WithMaxRounds(1),
 		WithContinueAsk(func(context.Context, int) (bool, error) {
 			// Approve once so the loop can start a second budget window, then stop.
@@ -208,7 +257,7 @@ func TestLoopContinueAskDeclineReturnsErrMaxRounds(t *testing.T) {
 	engine, err := NewEngine(
 		llm.ModelConfig{Name: "fake", BaseURL: server.URL, APIKey: "x"},
 		sess,
-		WithGate(permission.AllowAll{}),
+		WithGate(admitGate{}),
 		WithMaxRounds(1),
 		WithContinueAsk(func(context.Context, int) (bool, error) {
 			return false, nil

@@ -35,8 +35,16 @@ func TestVersionReadmeParity_Differential(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join(repoRoot, name))
 			require.NoError(t, err)
-			firstLine, _, _ := strings.Cut(string(data), "\n")
-			assert.Equal(t, wantHeader, firstLine, "%s header must carry the version constant", name)
+			// The centered banner sits above the title, so the versioned
+			// header is not line 1; require it to be present as its own line.
+			found := false
+			for _, line := range strings.Split(string(data), "\n") {
+				if line == wantHeader {
+					found = true
+					break
+				}
+			}
+			assert.True(t, found, "%s header must carry the version constant", name)
 		})
 	}
 }

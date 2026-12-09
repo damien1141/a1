@@ -70,7 +70,9 @@ func toolauditBin(t *testing.T) string {
 			return
 		}
 		repoRoot := filepath.Dir(filepath.Dir(filepath.Dir(thisFile)))
-		dir, err := os.MkdirTemp("", "toolaudit-test-")
+		// Build under the repo's parent: the repo tree is on an exec-able
+		// filesystem even when $TMPDIR (/tmp on hardened distros) is noexec.
+		dir, err := os.MkdirTemp(filepath.Dir(repoRoot), "toolaudit-test-")
 		if err != nil {
 			buildErr = err
 			return

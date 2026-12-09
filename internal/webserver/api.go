@@ -138,7 +138,15 @@ func decodeBody(r *http.Request, v any) error {
 		}
 		return form(r.PostForm)
 	}
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+	// Strict inbound JSON: an unknown field is a typo or contract drift,
+	// not data to ignore. A renamed Go field must surface old clients
+	// immediately ("json: unknown field x") instead of silently zeroing
+	// them — the 400 shape is unchanged. The form branch is untouched:
+	// form clients send values: maps and extra keys are ignored there by
+	// design (formTarget picks only known keys).
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
 		return fmt.Errorf("bad request: %w", err)
 	}
 	return nil

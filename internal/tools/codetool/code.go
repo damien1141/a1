@@ -25,7 +25,7 @@
 //	vuln        — vulnerability scan via govulncheck (vulntool)
 //	scaffold    — code scaffolding from templates (scaffoldtool)
 //	migration   — API migration helper (migrationtool)
-//	token       — token-counter for files (tokentool)
+//	token       — dynamic token-budget allocator across candidate passes (tokentool)
 //	property    — property-test skeleton generator (propertytool)
 //	runtime     — go test runtime failure inspector (runtimetool)
 //	build       — build the project (buildtool)
@@ -71,15 +71,20 @@ Failure diagnosis — paste the text via ` + "`text`" + `:
   error match error text against known patterns for a fix (Go/Python/Rust/Node)
   errtrans translate compiler/shell errors to a diagnosis (more languages)
   stack parse a pasted trace into file:line frames + source context
-  runtime inspect go test runtime failures (panics, deadlocks, leaks)
   Try error first, then errtrans.
 Code facts (path/glob/limit): api exported surface | deadcode unused symbols |
-  deps import graph | impact blast radius | errpattern Go error anti-patterns |
-  nplusone N+1 queries | vuln govulncheck | token token-count
-Tests/build: coverage | testimpact tests to run | property skeletons
+  deps import graph | impact blast radius (requires symbol) | errpattern Go error anti-patterns |
+  nplusone N+1 queries | vuln govulncheck
+Tests/build: build build the project (no required params) | coverage |
+  testimpact tests to run (requires path) | runtime run go test on a path,
+  inspect failures (panics, deadlocks, leaks) (params: path, optional run regex) |
+  property skeletons
+Budget: token allocate a token budget across candidate passes (task: short
+  description of the work being budgeted, total: token budget e.g. 4000,
+  limit: max allocations returned)
 Writes: scaffold templates | migration API migration
 judge: classification by the decision model, without loading content into
-  context. questions is a JSON object mapping names to definitions —
+  context. questions (required) is a JSON object mapping names to definitions —
   {"todo": {"type": "noul", "criteria": {"true": "mentions a TODO/FIXME"}}}
   (types: noul yes/no, choice one-of list, score ordered levels best last) —
   then either state (text or JSON, judged once) or files (comma-separated

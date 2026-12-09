@@ -105,6 +105,11 @@ func TestFilesWriteReadRoundTrip_Positive(t *testing.T) {
 	// must not strip its execute bit.
 	script := filepath.Join(dir, "run.sh")
 	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\necho v1\n"), 0o755))
+	// chmod is not masked by umask, unlike file creation: a 0027 umask
+	// would turn the WriteFile above into 0750 and the assertion below
+	// would fail on the fixture, not on the API. Pin the mode the write
+	// is expected to preserve.
+	require.NoError(t, os.Chmod(script, 0o755))
 	code, _ = putFiles(t, srv, script, "#!/bin/sh\necho v2\n", "")
 	require.Equal(t, http.StatusOK, code)
 	fi, err := os.Stat(script)

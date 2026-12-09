@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/damien1141/a1/internal/project"
+	"github.com/damien1141/a1/internal/testutil"
 	"github.com/damien1141/a1/internal/tools/tooldef"
 )
 
@@ -154,7 +155,7 @@ func TestRunSnapshot_UnusableHome_Negative(t *testing.T) {
 }
 
 func TestRunSnapshot_NotAGitRepo_Negative(t *testing.T) {
-	installProjectAt(t, t.TempDir())
+	installProjectAt(t, testutil.NonRepoDir(t))
 	_, err := runSnapshotTool(t, snapshotInput{Action: "create"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "create snapshot:")

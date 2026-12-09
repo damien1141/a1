@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/damien1141/a1/internal/testutil"
 )
 
 func TestForkChildGateInheritsParentLabel(t *testing.T) {
@@ -103,7 +105,7 @@ func TestStaticGateOfUnwrapsWrappers(t *testing.T) {
 }
 
 func TestNewGateAtResolvesWorkspaceFromCwd(t *testing.T) {
-	root := t.TempDir()
+	root := testutil.NonRepoDir(t)
 	sub := root + "/pkg/inner"
 	require.NoError(t, mkdirAll(sub))
 
@@ -128,7 +130,7 @@ func TestWorkspaceRootAtFindsGitRoot(t *testing.T) {
 }
 
 func TestWorkspaceRootAtFallsBackForMissingDir(t *testing.T) {
-	root := t.TempDir()
+	root := testutil.NonRepoDir(t)
 	require.NoError(t, mkdirAll(root))
 	assert.Equal(t, root, WorkspaceRootAt(root+"/gone/deeper"),
 		"a deleted cwd falls back to the nearest existing ancestor")

@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/damien1141/a1/internal/testutil"
 )
 
 func TestInstallBunToolUnknown(t *testing.T) {
@@ -29,7 +31,7 @@ func TestInstallBunToolPinsVersion(t *testing.T) {
 
 	// The CLI lands on PATH for the post-install resolution; a fake bun
 	// rides along so LookPath finds the package manager too.
-	dir := t.TempDir()
+	dir := testutil.ExecDir(t)
 	bin := dir + "/betterwright"
 	require.NoError(t, writeFileExecutable(bin))
 	require.NoError(t, writeFileExecutable(dir+"/bun"))
@@ -50,7 +52,7 @@ func TestInstallBunToolInstallFailureSurfaces(t *testing.T) {
 		return []byte("registry 500"), fmt.Errorf("exit status 1")
 	}
 	t.Cleanup(func() { runInstall = orig })
-	dir := t.TempDir()
+	dir := testutil.ExecDir(t)
 	require.NoError(t, writeFileExecutable(dir+"/bun"))
 	t.Setenv("PATH", dir)
 

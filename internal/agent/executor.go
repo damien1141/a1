@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/damien1141/a1/internal/artifacts"
 	"github.com/damien1141/a1/internal/debuglog"
 	"github.com/damien1141/a1/internal/evidence"
 	"github.com/damien1141/a1/internal/extension"
@@ -901,7 +902,20 @@ func (e *Executor) runOneChecked(
 	// notes are attached — those are small and load-bearing, so the cap must
 	// not swallow them. `output` is deliberately left alone: it is the display
 	// copy the user scrolls, which should keep everything the tool retained.
-	modelContent = truncateToolResultForModel(call.Function.Name, modelContent, tool.Definition.Readable)
+	//
+	// Oversized non-readable results are persisted first (ZCode's tool-result
+	// settlement): the marker then names the artifact path and the model can
+	// retrieve the full result with its read tool. A failed save degrades to
+	// the old marker — losing retrieval must never fail the turn.
+	artifactPath := ""
+	if !tool.Definition.Readable && len(modelContent) > maxToolResultChars {
+		if p, err := artifacts.Save(content); err != nil {
+			debuglog.Logf("artifacts: save failed for %s result: %v", call.Function.Name, err)
+		} else {
+			artifactPath = p
+		}
+	}
+	modelContent = truncateToolResultForModel(call.Function.Name, modelContent, tool.Definition.Readable, artifactPath)
 
 	if err != nil {
 		_ = emit(session.ToolData{Run: e.toolRun(call, session.ToolError, detail, errText, output)})

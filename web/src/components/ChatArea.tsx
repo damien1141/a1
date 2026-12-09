@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Message } from '../App';
 import type * as api from '../api';
 import { renderMarkdown } from '../markdown';
+import { SelectionMenu } from './SelectionMenu';
 import { Wrench, Check, X, ChevronDown, Loader, Copy, RefreshCw, Pencil, BookOpen, ExternalLink } from "lucide-preact";
 
 interface Props {
@@ -24,14 +25,21 @@ interface Props {
   // counting only user rows) is replaced by the edited text and the turn
   // re-runs from there.
   onEditUser?: (userIndex: number, text: string) => void;
+  // onQuote wires the selection-action tooltip: selecting transcript text
+  // offers Copy / Quote, and Quote hands the text to App, which seeds the
+  // composer. Omit to disable the menu entirely.
+  onQuote?: (text: string) => void;
 }
 
 // ChatArea renders the transcript. Scroll behavior follows one rule: the
 // view sticks to the bottom while new content streams in, but never yanks
 // the viewport if the user scrolled up to read. A floating pill offers a
 // one-click way back down when unpinned.
-export function ChatArea({ messages, pendingAsk, onAnswer, statusText, sessionKey, onRegenerate, onEditUser }: Props) {
+export function ChatArea({ messages, pendingAsk, onAnswer, statusText, sessionKey, onRegenerate, onEditUser, onQuote }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Selection scoping root for the selection-action tooltip: the menu only
+  // fires when the selection lives inside the transcript content.
+  const contentRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);      // true = viewport is at/near the bottom
   const [pinned, setPinned] = useState(true);
   // The full-source sidebar: null = closed, otherwise the turn's complete
@@ -212,7 +220,8 @@ export function ChatArea({ messages, pendingAsk, onAnswer, statusText, sessionKe
         // explicitly per-call in scrollToBottom instead.
         class="flex-1 overflow-y-auto px-6 py-6"
       >
-        <div class="max-w-chat mx-auto">
+        <div class="max-w-chat mx-auto" ref={contentRef}>
+          {onQuote && <SelectionMenu rootRef={contentRef} onQuote={onQuote} />}
           {plan.map((item) => {
             if (item.kind === 'toolgroup') {
               // Merged pure-tool rounds: ONE dropdown cluster with every
@@ -289,12 +298,13 @@ export function ChatArea({ messages, pendingAsk, onAnswer, statusText, sessionKe
           {pendingAsk && (
             <div class="my-3 p-4 rounded-md border border-hairline bg-paper-card animate-pop-in">
               <div class="flex items-start gap-3">
-                <div class="flex-shrink-0 mt-0.5 p-1.5 rounded-sm bg-seal-light">
-                  <Wrench size={14} class="text-seal" />
+                <div class="flex-shrink-0 mt-0.5 p-1.5 rounded-sm bg-moss/10">
+                  <Wrench size={14} class="text-moss" />
                 </div>
                 <div class="flex-1 min-w-0">
-                  <p class="text-sm font-medium text-ink">
-                    Permission required: <span class="font-mono text-xs">{pendingAsk.tool}</span>
+                  <p class="text-sm font-medium text-ink flex items-center gap-2 flex-wrap">
+                    Permission required:
+                    <span class="chip bg-moss/10 text-moss font-mono">{pendingAsk.tool}</span>
                   </p>
                   {pendingAsk.reason && (
                     <p class="text-sm text-ink-muted mt-1">{pendingAsk.reason}</p>
@@ -653,11 +663,11 @@ function MessageBubble({
           {/* Reasoning (collapsible) */}
           {!!(message.reasoning && message.reasoning.trim()) && (
             <details class="mb-2 group/details">
-              <summary class="cursor-pointer text-xs text-ink-muted hover:text-ink-light flex items-center gap-1 select-none transition-colors duration-fast">
+              <summary class="cursor-pointer text-xs text-think/75 hover:text-think flex items-center gap-1 select-none transition-colors duration-fast">
                 <ChevronDown size={12} class="transition-transform duration-fast group-open/details:rotate-180" />
                 Reasoning
               </summary>
-              <div class="mt-1 pl-4 border-l border-hairline text-sm text-ink-muted italic whitespace-pre-wrap animate-fade-in">
+              <div class="mt-1 pl-4 border-l-2 border-think/30 text-sm text-ink-muted italic whitespace-pre-wrap animate-fade-in">
                 {message.reasoning}
               </div>
             </details>
@@ -813,7 +823,7 @@ function ToolCluster({ tools }: { tools: api.ToolRun[] }) {
           <Check size={12} class="text-moss flex-shrink-0" />
         )}
         {mixed ? (
-          <span class="font-mono font-medium text-ink-light whitespace-nowrap">
+          <span class="font-mono font-medium text-tool whitespace-nowrap">
             {names.map((n, i) => (
               <span key={n}>
                 {i > 0 && <span class="text-ink-muted/50"> · </span>}
@@ -823,7 +833,7 @@ function ToolCluster({ tools }: { tools: api.ToolRun[] }) {
           </span>
         ) : (
           <>
-            <span class="font-mono font-medium text-ink-light">{names[0]}</span>
+            <span class="font-mono font-medium text-tool">{names[0]}</span>
             {tools.length > 1 && <span class="tool-cluster-count">×{tools.length}</span>}
           </>
         )}
@@ -872,12 +882,12 @@ function ToolCall({ tool, index, showName }: { tool: api.ToolRun; index?: number
         </span>
       )}
       {showName && (
-        <span class="mt-0.5 flex-shrink-0 font-mono font-medium text-ink-light">{tool.name}</span>
+        <span class="mt-0.5 flex-shrink-0 font-mono font-medium text-tool">{tool.name}</span>
       )}
       {tool.detail ? (
         <span class="flex-1 min-w-0 whitespace-pre-wrap break-words text-ink-muted">{tool.detail}</span>
       ) : !showName ? (
-        <span class="font-mono font-medium text-ink-light">{tool.name}</span>
+        <span class="font-mono font-medium text-tool">{tool.name}</span>
       ) : (
         <span class="flex-1 text-ink-muted/50">(no detail)</span>
       )}

@@ -23,6 +23,15 @@ func init() {
 	page, _ = distFS.ReadFile("dist/index.html")
 }
 
+// UIEmbedded reports whether the compiled web UI bundle is present in the
+// binary. A source tree built without `bun run build` in web/ embeds an
+// empty dist; `a1 doctor` surfaces that as a failure instead of the GUI
+// silently serving a blank page.
+func UIEmbedded() bool {
+	_, err := distFS.ReadFile("dist/index.html")
+	return err == nil
+}
+
 // Inline span matchers. They run after html.EscapeString, so the patterns only
 // ever match already-escaped text and cannot reintroduce raw HTML.
 var (

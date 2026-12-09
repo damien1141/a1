@@ -12,6 +12,7 @@ import (
 	ext "github.com/damien1141/a1/ext/go"
 	"github.com/damien1141/a1/ext/go/pxb"
 	"github.com/damien1141/a1/internal/extension"
+	"github.com/damien1141/a1/internal/testutil"
 )
 
 func TestDiscoverManifest(t *testing.T) {
@@ -58,7 +59,7 @@ func TestExtensionsDisabled(t *testing.T) {
 }
 
 func TestLoadAndPreToolBlock(t *testing.T) {
-	root := t.TempDir()
+	root := testutil.ExecDir(t)
 	extDir := filepath.Join(root, "guard")
 	src := `package main
 
@@ -106,7 +107,7 @@ func main() {
 }
 
 func TestRegisterTool(t *testing.T) {
-	root := t.TempDir()
+	root := testutil.ExecDir(t)
 	extDir := filepath.Join(root, "greet")
 	src := `package main
 
@@ -166,7 +167,7 @@ func main() {
 }
 
 func TestRegisterToolTimeoutSecPropagates(t *testing.T) {
-	root := t.TempDir()
+	root := testutil.ExecDir(t)
 	extDir := filepath.Join(root, "slow")
 	src := `package main
 
@@ -204,7 +205,7 @@ func main() {
 }
 
 func TestRegisterToolHasDetailPropagates(t *testing.T) {
-	root := t.TempDir()
+	root := testutil.ExecDir(t)
 	extDir := filepath.Join(root, "detail")
 	src := `package main
 
@@ -247,7 +248,7 @@ func main() {
 }
 
 func TestRegisterToolReadablePropagates(t *testing.T) {
-	root := t.TempDir()
+	root := testutil.ExecDir(t)
 	extDir := filepath.Join(root, "readable")
 	src := `package main
 
@@ -284,7 +285,7 @@ func main() {
 }
 
 func TestRegisterCommandNeedsArgsPropagates(t *testing.T) {
-	root := t.TempDir()
+	root := testutil.ExecDir(t)
 	extDir := filepath.Join(root, "plan")
 	src := `package main
 

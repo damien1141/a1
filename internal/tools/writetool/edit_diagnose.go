@@ -102,13 +102,21 @@ func diagnoseEditMiss(fileStr, oldStr string) editMiss {
 	return miss
 }
 
-// render builds the error text for a failed edit.
-func (m editMiss) render(path, oldStr string) string {
+// render builds the error text for a failed edit. fuzzy reports whether the
+// caller already asked for whitespace-tolerant matching — suggesting it
+// again would send the model in a circle.
+func (m editMiss) render(path, oldStr string, fuzzy bool) string {
 	var b strings.Builder
 	if m.whitespaceOnly {
-		fmt.Fprintf(&b, "old_str not found in %s, but the same text appears with different "+
-			"whitespace. Copy the exact indentation from the file (read the range first), "+
-			"or set \"fuzzy\": true to match ignoring leading whitespace.\n", path)
+		if fuzzy {
+			fmt.Fprintf(&b, "old_str not found in %s, but the same text appears with different "+
+				"whitespace. Fuzzy matching is already on and did not match, so the difference "+
+				"is beyond leading/trailing space — read the range and copy the exact text.\n", path)
+		} else {
+			fmt.Fprintf(&b, "old_str not found in %s, but the same text appears with different "+
+				"whitespace. Copy the exact indentation from the file (read the range first), "+
+				"or set \"fuzzy\": true to match ignoring leading and trailing whitespace.\n", path)
+		}
 	} else {
 		fmt.Fprintf(&b, "old_str not found in %s. It must match the file byte for byte, "+
 			"including indentation and blank lines.\n", path)
@@ -139,7 +147,7 @@ func (m editMiss) render(path, oldStr string) string {
 func ambiguityReport(fileStr, oldStr, path string, count int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "old_str appears %d times in %s. Add surrounding lines to make it unique, "+
-		"or use start_line/end_line.\n\nOccurrences:\n", count, path)
+		"pass \"replace_all\": true to replace every occurrence, or use start_line/end_line.\n\nOccurrences:\n", count, path)
 	lines := strings.Split(fileStr, "\n")
 	// Find each occurrence's starting line by walking the byte offsets.
 	offset := 0
@@ -175,17 +183,6 @@ func clipLine(s string, max int) string {
 	return string(r[:max]) + "…"
 }
 
-// normalizeIndent removes each line's LEADING whitespace only. Used by the
-// whitespace-tolerant fallback: trailing content differences are real edits, not
-// formatting noise, and must not be normalised away.
-func normalizeIndent(s string) string {
-	lines := strings.Split(s, "\n")
-	for i, l := range lines {
-		lines[i] = strings.TrimLeft(l, " \t")
-	}
-	return strings.Join(lines, "\n")
-}
-
 // replacementRange resolves a start_line/end_line edit to a byte range.
 //
 // Line numbers are 1-based and INCLUSIVE, the convention every editor uses.
@@ -216,13 +213,19 @@ func replacementRange(fileStr string, startLine, endLine int) (string, error) {
 	return b.String(), nil
 }
 
-// findIgnoringIndent locates oldStr in fileStr ignoring LEADING whitespace on
-// each line, and returns the file's own text for that span.
+// findIgnoringWhitespace locates oldStr in fileStr ignoring LEADING AND
+// TRAILING whitespace on each line, and returns the file's own text for that
+// span.
 //
 // Returning the file's text matters: replacing with the model's spacing would
 // silently reindent the file, turning a "just fix this line" edit into a
 // whitespace churn the user never asked for.
-func findIgnoringIndent(fileStr, oldStr string) (string, bool) {
+//
+// Leading AND trailing both, because the whitespace-only miss diagnostic
+// (diagnoseEditMiss) compares with TrimSpace on both sides — fuzzy matching
+// that tolerated only indentation would fail the very case the diagnostic
+// tells the model to retry with fuzzy.
+func findIgnoringWhitespace(fileStr, oldStr string) (string, bool) {
 	fileLines := strings.SplitAfter(fileStr, "\n")
 	oldLines := strings.Split(strings.TrimRight(oldStr, "\n"), "\n")
 	if len(oldLines) == 0 || len(oldLines) > len(fileLines) {
@@ -230,13 +233,13 @@ func findIgnoringIndent(fileStr, oldStr string) (string, bool) {
 	}
 	want := make([]string, len(oldLines))
 	for i, l := range oldLines {
-		want[i] = strings.TrimLeft(l, " \t")
+		want[i] = strings.TrimSpace(l)
 	}
 	for i := 0; i+len(oldLines) <= len(fileLines); i++ {
 		ok := true
 		for j := range oldLines {
 			line := strings.TrimSuffix(fileLines[i+j], "\n")
-			if strings.TrimLeft(line, " \t") != strings.TrimSuffix(want[j], "\n") {
+			if strings.TrimSpace(line) != want[j] {
 				ok = false
 				break
 			}
@@ -244,7 +247,15 @@ func findIgnoringIndent(fileStr, oldStr string) (string, bool) {
 		if ok {
 			var b strings.Builder
 			for j := range oldLines {
-				b.WriteString(fileLines[i+j])
+				line := fileLines[i+j]
+				if j == len(oldLines)-1 {
+					// old_str's last line carries no newline (it was split on
+					// one), so the span must not consume the file's line break
+					// either — replacing it would silently eat the file's
+					// trailing newline as a side effect.
+					line = strings.TrimSuffix(line, "\n")
+				}
+				b.WriteString(line)
 			}
 			return b.String(), true
 		}

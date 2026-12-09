@@ -1,6 +1,7 @@
 package webserver
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -282,32 +283,34 @@ func (s *Server) handleUpdatePersona(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusInternalServerError, "persona store not configured")
 		return
 	}
-	// Body decoded twice: personaInput for the profile fields, and a tiny
-	// struct that picks up the legacy body-carried `id` when the path
-	// didn't provide one (PUT /api/personas with {id, ...}).
 	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
 	if err != nil {
 		writeStatus(w, http.StatusBadRequest, "read body: "+err.Error())
 		return
 	}
-	var in personaInput
-	if err := json.Unmarshal(body, &in); err != nil {
+	// Strict decode (B3), with the legacy body-carried `id` promoted into
+	// the schema instead of a second lenient decode: PUT /api/personas
+	// without a path id has always accepted {id, ...}, and the composite
+	// keeps that contract while any OTHER unknown field answers 400.
+	var in struct {
+		personaInput
+		ID string `json:"id"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
 		writeStatus(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
 	id := r.PathValue("id")
 	if id == "" {
-		var legacy struct {
-			ID string `json:"id"`
-		}
-		_ = json.Unmarshal(body, &legacy)
-		id = legacy.ID
+		id = in.ID
 	}
 	if id == "" {
 		writeStatus(w, http.StatusBadRequest, "id is required")
 		return
 	}
-	input := in.toStoreInput()
+	input := in.personaInput.toStoreInput()
 	p, err := s.personaStore.UpdateProfile(id, &input)
 	if err != nil {
 		status := http.StatusInternalServerError

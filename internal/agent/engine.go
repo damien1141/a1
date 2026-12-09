@@ -1746,7 +1746,16 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 			// Defer publishing and persisting the terminal assistant update until
 			// the tool budget is checked. An over-budget tool request must not
 			// leave an unexecuted tool call in the session or UI.
-			if len(msg.ToolCalls) > 0 && toolRounds >= engine.maxRounds {
+			//
+			// The round cap is a harness backstop, but yolo promises unlimited
+			// tool calls: under an unrestricted gate (AllowAll, an armed
+			// session-allow override, a yolo/dangerously StaticGate) the cap is
+			// lifted entirely — no hard-fail, no continue prompt — and the loop
+			// runs until the model stops requesting tools. This mirrors the
+			// maxToolCalls budget, which toolBudgetUnlimited() suppresses for the
+			// same reason; without it a --yolo run still dead-ended at the
+			// default 64-round cap.
+			if len(msg.ToolCalls) > 0 && toolRounds >= engine.maxRounds && !engine.toolBudgetUnlimited() {
 				if engine.continueAsk == nil {
 					yield(nil, fmt.Errorf("agent: %w (%d)", ErrMaxRounds, engine.maxRounds))
 					return

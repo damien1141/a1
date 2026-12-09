@@ -238,7 +238,17 @@ func memoryLLMServer(rounds []scriptedRound, opsJSON string) (*httptest.Server, 
 // client points at the scripted server, with a bash stub for tool rounds.
 func newMemoryLoopEngine(t *testing.T, pstore *persona.Store, serverURL string, bash tools.Tool) *Engine {
 	t.Helper()
-	sess, err := NewSession(WithPersonaStore(pstore), WithCwd(t.TempDir()))
+	// The session cwd decides the memory mode: a git root at the cwd flips
+	// the inlet to project mode, whose scope filter drops user-scope
+	// memories — the very fact these tests seed. t.TempDir() follows go
+	// test's work dir, which can land inside the repo (GOTMPDIR under a
+	// noexec /tmp), so pin a cwd that is never a git repo. Companion mode
+	// is the inlet's intended home for user memories either way.
+	loopCwd := t.TempDir()
+	if findGitRoot(loopCwd) != "" {
+		loopCwd = "/tmp"
+	}
+	sess, err := NewSession(WithPersonaStore(pstore), WithCwd(loopCwd))
 	require.NoError(t, err)
 	eng, err := NewEngine(
 		llm.ModelConfig{Name: "fake", BaseURL: serverURL, APIKey: "x"},

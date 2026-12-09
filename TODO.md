@@ -149,3 +149,56 @@ Wrapping it in a situation moved scores into a usable range.
 ### A guard that fails on day one for being correct gets ignored (E)
 
 The guard asserts 28%, not 25%.
+## Tool-surface QoL audit — DONE (2026-12-09)
+
+As the LLM consumer of this harness: audited every registered tool's
+description, parameter schema, and error paths. Findings + fixes in
+doc/tool-audit.md. 12 fixes applied (5 codetool description lies, bash
+timeout/params, write silent-truncate, read/edit/search param texts,
+contract evidence guidance, agenttool trio, schedule timezone/role,
+calendar range cap, prompt-ceiling re-measure, memory-loop test env fix).
+Agent package now green. Gaps (batch-2 P2 + batch-3 unread tools, two
+deferred low-priority tweaks) recorded in the audit doc.
+
+## YOLO round-cap bug — FIXED (2026-12-09)
+
+`maxRounds` (default 64) fired under every gate, so `a1 run --yolo`
+dead-ended with ErrMaxRounds after 64 tool rounds (and the TUI still
+prompted "continue?" under yolo). The round cap now honors the same
+unrestricted-gate exemption as the `maxToolCalls` budget — under yolo it is
+lifted and the turn runs until the model stops. Non-yolo unchanged. Engine
+fix + `TestLoopMaxRoundsUnlimitedUnderYolo`; round-cap tests moved to a
+permit-but-not-unrestricted test gate. agent/tui/cmd packages green.
+
+## Test-suite robustness + version parity — DONE (2026-12-09)
+
+Outside-repo tests broke whenever go test's work dir landed inside the repo
+(noexec /tmp forces GOTMPDIR inside), so git detection found the repo. Added
+`internal/testutil.NonRepoDir` and pointed 7 packages' tests at it
+(gitx, pathutil, snapshottool, diffreview, permission, agent/prompt,
+diffpane); fixed browsertool's hardcoded /tmp screenshot prefix and restored
+the versioned README header (`# A1 v2.0.1`) + made the parity test locate it.
+Full `go test ./...` green in the repo work-dir env.
+
+## noexec /tmp test execution — FIXED (2026-12-09)
+
+Hardened Artix mounts /tmp noexec, so every test that builds and runs a
+throwaway binary under `t.TempDir()` died with `fork/exec /tmp/...: permission
+denied` under a bare `go test` (only `make test`'s in-repo TMPDIR hid it).
+Added `internal/testutil.ExecDir` — probes os.TempDir → repo parent → GOTMPDIR
+→ the test binary's own tree for a filesystem the kernel will exec from — and
+repointed the six affected suites at it: extension loader (6 tests), agent ext
+runner, cmd bootstrap PATH stubs, cmd/toolaudit build dir, bashtool fake-git
+tree, toolmanager fake-bun tree. Bare `go test ./...` (157 pkgs) and
+`make test` (159) both green; gofmt + vet clean.
+
+## Recorded (see CHANGELOG.md for the full entries)
+
+ZCode UI port (batches 1–3: theme, banner dock, session context menu,
+selection tooltip, slash picker, file browser, persona chip, sources
+pills, status strip, tips row), backend steals B1/B2/B3 (bash gate
+segments, artifact store, strict inbound JSON), Turnstone T1–T4 (fetch
+SSRF guard, output guard, `a1 doctor`, OpenAPI spec + drift test),
+edit usability pass, umask test fix. All shipped and verified; the
+detailed per-item records live in CHANGELOG.md. Bash command registry
+and tool capability contracts: CUT (E1b verdict stands).

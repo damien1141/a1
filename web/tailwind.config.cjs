@@ -33,6 +33,10 @@ module.exports = {
         },
         cinnabar: 'rgb(var(--cinnabar) / <alpha-value>)',
         moss: 'rgb(var(--moss) / <alpha-value>)',
+        // Transcript role hues (see --tool/--think in styles.css): quiet
+        // role colors for tool-call names and reasoning.
+        tool: 'rgb(var(--tool) / <alpha-value>)',
+        think: 'rgb(var(--think) / <alpha-value>)',
         hairline: 'rgb(var(--hairline) / <alpha-value>)',
         // Foreground for accent fills (bg-seal / bg-moss buttons). White on
         // the light theme's mid-tone seal; dark ink on the dark theme's

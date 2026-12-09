@@ -20,8 +20,9 @@ var writeDescription = `Write or edit a file.
   parent directories created. Overwrites existing content; prefer edit
   for changing part of a file.
 - edit: replace one exact string (path + old_str + new_str). old_str
-  must match exactly, whitespace included, and be unique in the file;
-  add surrounding lines to disambiguate. Empty new_str deletes.`
+  must match exactly, whitespace included; by default it must be unique
+  in the file — add surrounding lines to disambiguate, or replace_all: true
+  to replace every occurrence. Empty new_str deletes.`
 
 // WriteTool returns the write tool definition + handler.
 // Dispatches to runWrite (mode=write, default) or runEdit (mode=edit) — the
@@ -56,6 +57,10 @@ func WriteTool() tooldef.Tool {
 					"new_str": llm.Object{
 						"type":        "string",
 						"description": "Replacement (mode=edit); empty deletes.",
+					},
+					"replace_all": llm.Object{
+						"type":        "boolean",
+						"description": "mode=edit: replace every occurrence of old_str instead of requiring a unique match.",
 					},
 				},
 				Required: []string{"path"},
@@ -112,6 +117,16 @@ func runWrite(ctx context.Context, input json.RawMessage) (tooldef.Result, error
 	path := strings.TrimSpace(in.Path)
 	if path == "" {
 		return tooldef.Result{}, errors.New("path is required")
+	}
+	// An omitted content key in write mode almost always means the caller
+	// forgot it (or a harness dropped it), not "create an empty file" —
+	// silently truncating a file to empty is destructive and surprising.
+	// Empty is still available explicitly via content:"".
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(input, &raw); err == nil {
+		if _, ok := raw["content"]; !ok {
+			return tooldef.Result{}, errors.New(`write requires content (pass content:"" to create an empty file)`)
+		}
 	}
 	path, err := tooldef.ResolveToCwd(ctx, path)
 	if err != nil {

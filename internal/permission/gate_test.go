@@ -227,3 +227,34 @@ func TestCheckReadOutsideWorkspaceAllowedWhenDisabled(t *testing.T) {
 	})
 	require.Equal(t, Allow, dec, "disabled workspace-only reads should allow out-of-workspace paths")
 }
+
+// TestCheckReadArtifactsExempt pins the read-gate exemption for saved tool
+// results: the truncation marker names an ~/.a1/artifacts path and expects
+// the model to read it back, so workspace-only reads must not Ask there.
+func TestCheckReadArtifactsExempt(t *testing.T) {
+	ws := t.TempDir()
+	g, err := NewGate(DefaultPolicy(), ws)
+	require.NoError(t, err)
+	require.True(t, g.Policy.WorkspaceOnlyReads, "precondition: workspace-only reads")
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	artDir := filepath.Join(home, ".a1", "artifacts")
+	require.NoError(t, os.MkdirAll(artDir, 0o755))
+	artPath := filepath.Join(artDir, "1234-abcd.txt")
+
+	dec, _ := g.Check(t.Context(), Request{
+		Action: ActionRead,
+		Tool:   "read",
+		Paths:  []string{artPath},
+	})
+	require.Equal(t, Allow, dec, "saved tool result is readable")
+
+	// A lookalike outside the artifacts dir still Asks.
+	dec, _ = g.Check(t.Context(), Request{
+		Action: ActionRead,
+		Tool:   "read",
+		Paths:  []string{filepath.Join(home, ".a1", "artifacts-evil", "x.txt")},
+	})
+	require.Equal(t, Ask, dec, "lookalike directory is not exempt")
+}

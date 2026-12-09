@@ -66,8 +66,18 @@ clean: web-clean
 # in 6 at the default, with no meaningful slowdown.
 TEST_PARALLEL ?= 8
 
+# Hardened distros (e.g. Artix with a noexec /tmp tmpfs) break `go test`:
+# every test binary is built under GOTMPDIR (default /tmp) and then can't be
+# exec'd — "fork/exec /tmp/go-build.../X.test: permission denied". Scratch a
+# temp dir inside the repo (an exec-able filesystem) for the duration of the
+# run and remove it once the tests finish.
+TEST_TMP := $(CURDIR)/.gotmp
+
 test:
-	$(GO) test -p $(TEST_PARALLEL) ./...
+	@mkdir -p $(TEST_TMP)
+	@trap 'chmod -R u+w $(TEST_TMP) 2>/dev/null; rm -rf $(TEST_TMP)' EXIT; \
+	export TMPDIR=$(TEST_TMP) GOTMPDIR=$(TEST_TMP); \
+	$(GO) test -p $(TEST_PARALLEL) ./... && \
 	$(GO) test -C ext/go ./...
 
 # Rust extension SDK (ext/rust): build + test.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/damien1141/a1/internal/permission"
 	"github.com/damien1141/a1/internal/project"
+	"github.com/damien1141/a1/internal/testutil"
 )
 
 // testProject discovers a project under a temp HOME so tests never touch the
@@ -21,7 +22,7 @@ import (
 func testProject(t *testing.T) (*project.Project, string) {
 	t.Helper()
 	home := t.TempDir()
-	pathDir := t.TempDir()
+	pathDir := testutil.ExecDir(t)
 	// os.UserHomeDir uses HOME on Unix and USERPROFILE on Windows.
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)

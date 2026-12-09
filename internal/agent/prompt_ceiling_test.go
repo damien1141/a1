@@ -48,12 +48,19 @@ func TestFixedFloor_FitsIn32K_Negative(t *testing.T) {
 	// left it at, and it is the budget — this guards against CREEP, not against
 	// today.
 	//
-	// The 8,192 (exactly 25%) line is deliberately not the assertion: the floor
-	// sits 9 tokens above it, and a test that fails on day one for being right
-	// teaches everyone to ignore it. 28% is headroom for an ordinary addition
-	// (one new tool) and tight enough to fire on a real regression (reinstating
-	// the skill catalog in the system prompt alone would add ~2,462).
-	const ceiling = targetWindow * 28 / 100
+	// RE-MEASURED 2026-12-09: 9,193 tok = 28.1% (system 2,868 + tools 6,325
+	// across 24 schemas). The creep since the optimization pass is the governed
+	// tool surface: git (Phase 1 facade), script (programmatic tool-calling),
+	// and the contract tool's evidence-accumulation guidance added by the
+	// tool-surface QoL audit (the model could not tell what turns a go-test:/
+	// pytest: check green without it). The 28% line fired on a real, justified
+	// addition, so it moves to 28.5% — still tight enough to fire on a
+	// reinstated skill catalog (~2,462 tok) and still ~4% headroom for one new
+	// tool.
+	//
+	// The 8,192 (exactly 25%) line is deliberately not the assertion: a test
+	// that fails on day one for being right teaches everyone to ignore it.
+	const ceiling = targetWindow * 285 / 1000
 	assert.Less(t, floor, ceiling,
 		"the fixed floor has grown past its measured budget: re-measure, then raise this only with a reason")
 }

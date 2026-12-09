@@ -1,5 +1,5 @@
-import { useState } from 'preact/hooks';
-import { MessageSquarePlus, RefreshCw, Pin, Search, Settings, Trash2, Check, X } from "lucide-preact";
+import { useEffect, useState } from 'preact/hooks';
+import { MessageSquarePlus, RefreshCw, Pin, Search, Settings, Trash2, Check, X, ExternalLink } from "lucide-preact";
 import * as api from '../api';
 import { personaAvatar } from './Avatar';
 import { ThemeToggleButton } from './ThemeToggle';
@@ -36,7 +36,19 @@ export function Sidebar({ sessions, currentSession, pins, onSelect, onRefresh, o
   // confirmDelete holds the id of the row whose trash button was clicked;
   // a second click on that row's checkmark commits the delete.
   const [confirmDelete, setConfirmDelete] = useState('');
+  // Context menu (right-click on a row): the same actions the hover
+  // buttons expose, in ZCode TaskList fashion — discoverable without
+  // knowing the icons exist. menu holds the row id + viewport coords.
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const pinSet = new Set(pins);
+
+  // Escape closes the context menu; the backdrop click closes it too.
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [menu]);
 
   // pick selects a session and folds the drawer: the point of picking is
   // to see the conversation, not to keep the list open.
@@ -161,6 +173,11 @@ export function Sidebar({ sessions, currentSession, pins, onSelect, onRefresh, o
             return (
               <div
                 key={s.id}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setConfirmDelete('');
+                  setMenu({ id: s.id, x: e.clientX, y: e.clientY });
+                }}
                 class={`group relative w-full text-left px-3 py-2 rounded-sm mb-1 transition-all duration-fast animate-fade-in hover:translate-x-0.5 ${
                   isActive
                     ? 'bg-seal-light text-seal before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-4 before:w-0.5 before:rounded-full before:bg-seal'
@@ -238,6 +255,40 @@ export function Sidebar({ sessions, currentSession, pins, onSelect, onRefresh, o
           })
         )}
       </div>
+
+      {/* Context menu: right-click a session row. Delete arms the same
+          inline two-step confirmation the trash button uses — the menu
+          never deletes on a bare click. */}
+      {open && menu && (() => {
+        const s = sessions.find(x => x.id === menu.id);
+        if (!s) return null;
+        const isPinned = pinSet.has(s.id);
+        const item = "w-full flex items-center gap-2 px-3 py-1.5 text-xs text-ink-light hover:bg-seal-light hover:text-seal text-left transition-colors duration-fast";
+        return (
+          <>
+            <div class="fixed inset-0 z-40" onClick={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null); }} />
+            <div
+              class="fixed z-50 min-w-40 py-1 rounded-sm bg-paper border border-hairline shadow-lg animate-fade-in"
+              style={{
+                top: Math.min(menu.y, window.innerHeight - 130),
+                left: Math.min(menu.x, window.innerWidth - 176),
+              }}
+              role="menu"
+              aria-label="Session actions"
+            >
+              <button type="button" class={item} onClick={() => { setMenu(null); pick(s.id); }}>
+                <ExternalLink size={12} /> Open
+              </button>
+              <button type="button" class={item} onClick={() => { setMenu(null); onTogglePin(s.id); }}>
+                <Pin size={12} class={isPinned ? 'fill-current' : ''} /> {isPinned ? 'Unpin' : 'Pin'}
+              </button>
+              <button type="button" class={`${item} text-cinnabar hover:text-cinnabar hover:bg-cinnabar/10`} onClick={() => { setMenu(null); setConfirmDelete(s.id); }}>
+                <Trash2 size={12} /> Delete
+              </button>
+            </div>
+          </>
+        );
+      })()}
 
       {/* Active persona chip: who answers the next prompt. Click opens the
           persona manager (switch / create / memory banks). */}

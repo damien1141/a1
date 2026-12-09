@@ -9,6 +9,74 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 
 ### Added
+- **`a1 doctor`.** New top-level command: deterministic, read-only
+  diagnostics of the local install — config validity (via the real
+  loader), provider endpoint reachability (bounded probes), extension
+  exec-binary health, vault integrity (`PRAGMA integrity_check`, read-only),
+  schedule store, and the embedded web UI bundle. One line per check
+  (`ok`/`warn`/`FAIL`); WARN never affects the exit code, FAIL exits 1.
+  No model calls, no mutation of anything that already exists. (Turnstone
+  doctor.py, deterministic a1 flavor.)
+- **OpenAPI spec for the webserver API.** `doc/openapi.json` (OpenAPI 3.0.3)
+  documents all 58 paths / 76 operations of the `/api` surface with 22
+  schemas mirroring the `web/src/api.ts` client shapes. A test pins the
+  spec to the Go route table in both directions and pins the core schema
+  fields, so the spec cannot drift from the mux and client-breaking schema
+  edits fail loudly. (Turnstone's openapi-server.json + typed SDKs, minus
+  the SDKs.)
+- **Session-list context menu.** Right-click a session row in the sidebar:
+  Open / Pin / Delete, viewport-clamped, Escape or backdrop-click closes.
+  Delete arms the existing inline two-step confirmation — the menu never
+  deletes on a bare click. (ZCode TaskList.)
+- **Selection-action tooltip.** Selecting text in the transcript raises a
+  Copy / Quote menu above the selection, scoped to the transcript root
+  (ZCode's inspect() shape). Quote seeds the composer with the selected
+  text via a one-shot prop the composer consumes and clears, so the same
+  selection can be quoted again. (ZCode ConversationSelectionTooltip;
+  a1's action mapping — no tasks or side chat to port.)
+- **Fetch is SSRF-guarded.** The generic fetch path dials a validating
+  transport: cloud-metadata and link-local addresses (169.254.0.0/16,
+  fe80::/10, fd00:ec2::254) are refused — including on redirect hops — so
+  a prompt-injected "fetch http://169.254.169.254/latest/meta-data/…" can
+  no longer hand the model instance credentials. Loopback and RFC1918 stay
+  reachable (self-hosted SearXNG setups keep working), and the validated IP
+  is the one dialed, so a DNS answer cannot change between check and
+  connect. The search engines' fixed API clients are untouched. (Turnstone
+  web.py ip_classify + PinnedTransport, Go-shaped.)
+- **Fetched content is assessed before the model sees it.** A regex output
+  guard scans fetch results for embedded-instruction shapes (ignore-previous-
+  instructions phrases, fake system turns, role/identity rewrites) and
+  credential shapes (private-key blocks, URLs with userinfo passwords); on
+  a match an advisory marker rides on top of the content — data-not-
+  instructions reminder, secrets-are-secrets reminder. Clean content stays
+  byte-identical; nothing is blocked or redacted. (Turnstone output_guard.py
+  blatant tier, minus the camouflaged tier and LLM judge stage.)
+- **Chained bash commands are now classified segment by segment.** The gate
+  refused the allowlist for ANY command with control syntax, so `git status && ls`
+  paid a risk-classifier round-trip (or an Ask) even though both segments were
+  individually allowlisted. A quote-aware top-level splitter (`;`, `&&`, `||`, `|`,
+  `&`, newlines) now classifies each segment and lets the worst verdict win: any
+  denied segment denies, every segment allowlisted allows, and anything the lists
+  cannot judge (unknown command, substitution, redirect) falls through to the
+  ambiguity zone with the full command intact. Quoted and escaped separators are
+  literal text, never split points.
+- **Oversized tool results are persisted, not lost.** The context cap kept the
+  tail of an over-budget result and named what was dropped — but "dropped" meant
+  gone from the model's reach; the full result lived only in the display
+  transcript. Now the full result is saved to `~/.a1/artifacts` (256 MiB cap,
+  oldest-first eviction, the newest write always survives), the truncation marker
+  names the path, and the read gate exempts the artifacts directory so the model
+  can retrieve the whole thing with its own read tool. A failed save degrades to
+  the old marker — losing retrieval never fails the turn. (ZCode's
+  tool-result-settlement idea; their generated Fig command registry was audited
+  and deliberately NOT ported — the LLM risk classifier already covers novel
+  destructive commands.)
+- **`replace_all` for edit, `write(mode=edit)`, and `multi_edit`.** An ambiguous
+  `old_str` is the most common edit failure, and when the intent really is
+  "every occurrence" the old flow forced N separate disambiguation edits. Now
+  one: `replace_all: true` replaces every occurrence, and the ambiguity error
+  names it as the escape hatch. A unique match stays the default, so the
+  str_replace contract is unchanged unless asked otherwise.
 
 - **Skills are three tools instead of one, so the catalog is no longer paid for on
   every call.** `list_skills` returned name + triggers + routing for all 42 skills
@@ -858,6 +926,54 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 
 ### Changed
+- **Tool-surface QoL audit — description and parameter-text corrections**
+  (doc/tool-audit.md). Audited every registered tool from the model's seat;
+  fixed the descriptions and param texts that could produce a wrong call:
+  `code` (build mode was invisible, runtime mis-grouped under text-paste,
+  token described as token-count but is a budget allocator, impact/testimpact/
+  judge required params unstated), `bash` (foreground 300 s timeout + clamp
+  semantics, cwd/env/stdin, mode=run all undocumented), `read` (limit
+  "ignored in ls/watch" was false for ls), `edit` (end_line optional,
+  defaults to start_line — undocumented), `search` (limit default wrong for
+  listing mode), `contract` (how evidence accrues for fixed check families;
+  session-scoped spawn inheritance), `agent_spawn` ("depth floor" jargon →
+  nesting-depth ceiling), `agent_wait` (12 KB truncation + result_path),
+  `agent_cancel` (job_id had no description), `schedule` (cron fires in
+  daemon-local time — unstated; role param "full tools" vs "approval denied"
+  reconciled), `personal_calendar` (400-day range cap unstated).
+- **Inbound JSON on the web API is now strict.** Unknown fields are typos or
+  contract drift, not data to ignore: every decoded request body (the shared
+  `decodeBody` covering prompt/ask/cancel/regenerate/edit/mode/pin/theme/
+  compact/branch/snapshot/settings/personas/mail/kanban/MCP endpoints, plus
+  the files-write and kanban decoders) rejects them with the existing
+  `400 bad request: json: unknown field "x"` shape. A renamed Go field now
+  surfaces old clients immediately instead of silently zeroing them. The
+  persona PUT keeps its legacy body-carried `id` contract (promoted into the
+  strict schema, not ignored), the form-encoding branch stays lenient (htmx
+  `values:` clients may carry extra keys), and user config files parsed off
+  disk (MCP registry, session pins/titles) are deliberately untouched —
+  those must stay as lenient as the CLI that reads them. (ZCode validates
+  19/20 wire domains with zod including unknown keys; this is the Go-side
+  equivalent, scoped to endpoints whose clients were audited field-by-field
+  against the web UI.)
+- **The web UI took its role-color language from ZCode's audit.** ZCode v4.2.0's
+  transcript colors every role — amber tool calls, violet reasoning, one soft-green
+  waiting chip — and reads by role at a glance in long sessions. a1-web now carries
+  the same idea in its own warm palette: new `--tool` / `--think` tokens tint tool
+  names and reasoning blocks, the permission prompt's badge became a soft moss
+  waiting chip (`.chip`), and a persistent banner dock above the composer replaces
+  the silent SSE reconnect with a visible "live stream interrupted" state (toasts
+  stay for transient acks). The warm-paper identity, serif headings, and config-file
+  theme persistence are kept — they beat ZCode's cool grey.
+- **edit and multi_edit now reject malformed payloads identically.** multi_edit
+  already refused `old_str` mixed with a line range, and a range with no
+  `new_str`; edit silently let the range win (ignoring `old_str`) or DELETED
+  the range when `new_str` was missing. Both surfaces share one validator
+  now, plus two new checks — `start_line`/`end_line` must be positive, and
+  `replace_all` has no meaning on a line range. The two tools can no longer
+  drift into accepting what the other rejects. `runEdit` also routes through
+  the same pure `applyEdit` core `multi_edit` uses, so matching, diagnostics,
+  and the fuzzy fallback exist once, not twice.
 
 - **The system prompt got its overthink block — execution and iteration
   framed as the default bias, aimed at the flash-sized models that
@@ -1130,6 +1246,73 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 
 ### Fixed
+- **`make test` works on hardened distros with a noexec `/tmp`.** When
+  `/tmp` is mounted `noexec` (e.g. Artix with a tmpfs `/tmp`), `go test`
+  builds each test binary under GOTMPDIR (default `/tmp`) and then cannot
+  exec it — `fork/exec /tmp/go-build.../X.test: permission denied` — so the
+  whole suite dies before a single test runs. The `test` target now creates
+  a scratch dir inside the repo (`.gotmp/`, on an exec-able filesystem),
+  points `TMPDIR`/`GOTMPDIR` at it for the duration of the run, and removes
+  it afterwards. Removal is `chmod -R u+w` followed by `rm -rf`, because Go
+  populates a read-only module cache under the agent tests' throwaway `$HOME`
+  (which lives under TMPDIR) that defeats a plain `rm -rf`.
+- **Tests that build and run throwaway binaries no longer need an exec-able
+  `/tmp`.** The `make test` scratch dir masks the problem suite-wide, but a
+  bare `go test` (or any single-package run) still lands `t.TempDir()` on a
+  noexec `/tmp`, so every test that materialized and exec'd a binary there —
+  the extension loader, the agent extension runner, the cmd bootstrap PATH
+  stub, the toolaudit build dir, the bashtool fake-git tree, and the
+  toolmanager fake-bun tree — died with `fork/exec ...: permission denied`.
+  Added `internal/testutil.ExecDir`, which probes `os.TempDir` → the repo's
+  parent → `GOTMPDIR` → the test binary's own tree for a filesystem the kernel
+  will exec from, and pointed those six suites at it. The suite is now green
+  under a bare `go test ./...` as well as `make test`.
+- **Test suite no longer depends on go test's work dir being outside the
+  git repo.** Tests asserting outside-repo behavior (git branch detection,
+  workspace-root resolution, snapshot/diffreview git errors, project-context
+  file ordering, the diffpane non-repo git error, permission workspace
+  resolution) used `t.TempDir()`, which lands inside the repo when GOTMPDIR
+  is inside the repo — the common case under a noexec `/tmp`. Git detection
+  then walks up, finds the repo, and the assertion fails. Added
+  `internal/testutil.NonRepoDir` (a directory guaranteed outside the repo
+  regardless of GOTMPDIR) and pointed the affected tests at it. Also fixed
+  `browsertool`'s screenshot-path test, which hardcoded the `/tmp/` prefix
+  though the path follows TMPDIR (now checks the base name), and restored
+  the versioned README header (`# A1 v2.0.1`) the parity test enforces —
+  the banner redesign had dropped the version, and the test now locates the
+  header instead of assuming line 1.
+- **YOLO mode no longer dead-ends at the 64-round cap.** `maxRounds`
+  (default 64) was applied under every gate, so `a1 run --yolo` hard-failed
+  with `ErrMaxRounds` after 64 tool rounds — and the TUI still surfaced a
+  "continue?" prompt under yolo. The round cap now honors the same
+  unrestricted-gate exemption as the `maxToolCalls` budget: under yolo
+  (AllowAll, an armed session-allow override, a yolo/dangerously StaticGate)
+  the cap is lifted and the turn runs until the model stops requesting tools.
+  Non-yolo behavior is unchanged (cap + continue-ask intact). Regression
+  test: `TestLoopMaxRoundsUnlimitedUnderYolo`; the round-cap tests now use a
+  permit-but-not-unrestricted test gate so they keep exercising the cap.
+- **`write` no longer silently truncates on an omitted `content` key.**
+  `{mode:"write", path:"x.go"}` without `content` created/truncated an empty
+  file; the handler now checks raw-JSON key presence and errors with the
+  `content:""` escape hatch.
+- **Memory-loop inlet test made environment-independent.**
+  TestLoopMemoryInletInjectsIntoModelRequest failed whenever go test's work
+  dir landed inside the repo (GOTMPDIR under a noexec /tmp): the session cwd
+  sat under a git root, the inlet flipped to project mode, and project mode's
+  scope filter dropped the user-scope memory the test seeds. The test now
+  pins a never-git cwd so the inlet runs in companion mode regardless of work
+  dir. The agent package is green.
+- **Prompt fixed-floor ceiling re-measured** (28% → 28.5%) after the
+  contract tool's evidence-accumulation guidance pushed the floor past the
+  creep guard; the reason is recorded in the test comment.
+- **fuzzy matching tolerates trailing whitespace too.** The whitespace-only
+  miss diagnostic compares with `TrimSpace` on both sides, but fuzzy ignored
+  leading whitespace only — a trailing-space mismatch was diagnosed as "use
+  fuzzy", and then fuzzy failed the very case it had suggested. Miss reports
+  also stop suggesting fuzzy when it is already set, instead of sending the
+  model in a circle. A fuzzy match no longer consumes the file's newline
+  after the matched span, so replacing a line no longer eats the file's
+  trailing newline as a side effect.
 
 - **`diagnostics` + `multi_edit` are verified as a loop, not just as tools.** Unit
   tests proved each parses its input; nothing proved the pair forms a working

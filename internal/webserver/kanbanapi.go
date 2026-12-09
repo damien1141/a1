@@ -1,6 +1,7 @@
 package webserver
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -100,7 +101,10 @@ func decodeKanbanBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 		writeStatus(w, http.StatusBadRequest, "read body: "+err.Error())
 		return false
 	}
-	if err := json.Unmarshal(body, dst); err != nil {
+	// Strict: unknown fields are typos, not data to ignore (B3).
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
 		writeStatus(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return false
 	}

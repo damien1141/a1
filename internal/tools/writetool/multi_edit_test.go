@@ -132,3 +132,35 @@ func mustCwd(t *testing.T, ctx context.Context) string {
 	require.NoError(t, err)
 	return cwd
 }
+
+// TestMultiEdit_ReplaceAllPerEdit_Positive: replace_all rides on an individual
+// edit, so a batch can clear every occurrence of one file in a single item.
+func TestMultiEdit_ReplaceAllPerEdit_Positive(t *testing.T) {
+	ctx := multiTree(t, map[string]string{
+		"a.go": "x := 1\ny := 2\nx := 1\n",
+	})
+	res, err := runMulti(t, ctx, []map[string]any{
+		{"path": "a.go", "old_str": "x := 1", "new_str": "x := 9", "replace_all": true},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, res.Content, "Applied 1 edit(s) across 1 file(s)")
+
+	got, _ := os.ReadFile(filepath.Join(mustCwd(t, ctx), "a.go"))
+	assert.Equal(t, "x := 9\ny := 2\nx := 9\n", string(got))
+}
+
+// TestMultiEdit_RangeWithReplaceAllRejected_Negative: replace_all has no
+// meaning on a line range — reject before writing.
+func TestMultiEdit_RangeWithReplaceAllRejected_Negative(t *testing.T) {
+	ctx := multiTree(t, map[string]string{"a.go": "l1\nl2\nl3\n"})
+	before, _ := os.ReadFile(filepath.Join(mustCwd(t, ctx), "a.go"))
+
+	_, err := runMulti(t, ctx, []map[string]any{
+		{"path": "a.go", "start_line": 2, "end_line": 2, "new_str": "TWO\n", "replace_all": true},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "replace_all")
+
+	after, _ := os.ReadFile(filepath.Join(mustCwd(t, ctx), "a.go"))
+	assert.Equal(t, string(before), string(after), "nothing may be written")
+}

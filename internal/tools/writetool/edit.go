@@ -15,13 +15,18 @@ import (
 
 var editDescription = `Replace text in a file. Two ways to say where:
 
-1. By exact text — 'old_str' (must match byte for byte and be unique) plus 'new_str'.
+1. By exact text — 'old_str' (must match byte for byte) plus 'new_str'.
+   By default old_str must be UNIQUE in the file; a failure names every
+   occurrence. 'replace_all': true replaces every occurrence instead.
 2. By line range — 'start_line' and 'end_line' (1-based, inclusive) plus 'new_str'.
    Use this when you already know where the text is.
 
 Options:
-- 'fuzzy': true matches 'old_str' ignoring leading whitespace. Use when the
-  indentation differs from what you typed; the file's own indentation is kept.
+- 'fuzzy': true matches 'old_str' ignoring leading and trailing whitespace per
+  line. Use when the indentation differs from what you typed; the file's own
+  indentation is kept.
+- 'replace_all': true replaces every occurrence of old_str (default: require
+  uniqueness, add surrounding lines to disambiguate).
 - 'new_str' empty deletes the matched text.
 - A failed match reports the closest lines with line numbers — read them and
   retry rather than switching to a shell command.
@@ -43,7 +48,7 @@ func EditTool() tooldef.Tool {
 					},
 					"old_str": llm.Object{
 						"type":        "string",
-						"description": "Exact text to find. Must be unique in the file. Omit when using start_line/end_line.",
+						"description": "Exact text to find. Must be unique in the file unless replace_all is true. Omit when using start_line/end_line.",
 					},
 					"new_str": llm.Object{
 						"type":        "string",
@@ -55,11 +60,15 @@ func EditTool() tooldef.Tool {
 					},
 					"end_line": llm.Object{
 						"type":        "integer",
-						"description": "Last line to replace (1-based, inclusive).",
+						"description": "Last line to replace (1-based, inclusive). Optional; omit to replace only the start_line itself.",
 					},
 					"fuzzy": llm.Object{
 						"type":        "boolean",
-						"description": "Match old_str ignoring LEADING whitespace per line. Use when indentation differs.",
+						"description": "Match old_str ignoring LEADING AND TRAILING whitespace per line. Use when indentation differs.",
+					},
+					"replace_all": llm.Object{
+						"type":        "boolean",
+						"description": "Replace every occurrence of old_str instead of requiring it to be unique.",
 					},
 				},
 				Required: []string{"path", "new_str"},
@@ -81,6 +90,10 @@ type editInput struct {
 	StartLine int    `json:"start_line,omitempty"`
 	EndLine   int    `json:"end_line,omitempty"`
 	Fuzzy     bool   `json:"fuzzy,omitempty"`
+	// ReplaceAll swaps the uniqueness requirement for "every occurrence": the
+	// model's most common intent behind an ambiguous old_str that is not
+	// stale but genuinely repeated (a symbol used N times in one file).
+	ReplaceAll bool `json:"replace_all,omitempty"`
 }
 
 // applyEdit resolves one edit against the file's content and returns the new
@@ -110,18 +123,25 @@ func applyEdit(fileStr string, in editInput) (string, error) {
 
 	count := strings.Count(fileStr, oldStr)
 	if count == 0 && in.Fuzzy && !rangeMode {
-		if real, ok := findIgnoringIndent(fileStr, oldStr); ok {
+		// Whitespace-tolerant fallback: match ignoring indentation, then
+		// replace the EXACT file text that matched (never the model's spacing, or
+		// the edit would rewrite indentation as a side effect).
+		if real, ok := findIgnoringWhitespace(fileStr, oldStr); ok {
 			oldStr = real
 			count = strings.Count(fileStr, oldStr)
 		}
 	}
 	if count == 0 {
-		return "", errors.New(diagnoseEditMiss(fileStr, oldStr).render(in.Path, in.OldStr))
+		return "", errors.New(diagnoseEditMiss(fileStr, oldStr).render(in.Path, in.OldStr, in.Fuzzy))
 	}
-	if count > 1 {
+	if count > 1 && !in.ReplaceAll {
 		return "", errors.New(ambiguityReport(fileStr, oldStr, in.Path, count))
 	}
-	return strings.Replace(fileStr, oldStr, newStr, 1), nil
+	n := 1
+	if in.ReplaceAll {
+		n = -1
+	}
+	return strings.Replace(fileStr, oldStr, newStr, n), nil
 }
 
 func runEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, error) {
@@ -141,6 +161,11 @@ func runEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, error)
 	if path == "" {
 		return tooldef.Result{}, errors.New("edit requires a non-empty path")
 	}
+	// Field validation before any I/O, so edit and multi_edit reject the same
+	// malformed payloads the same way (see validateEditFields).
+	if err := validateEditFields("edit", in); err != nil {
+		return tooldef.Result{}, err
+	}
 	path, err := tooldef.ResolveToCwd(ctx, path)
 	if err != nil {
 		return tooldef.Result{}, err
@@ -151,55 +176,28 @@ func runEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, error)
 		return tooldef.Result{}, fmt.Errorf("failed to read file %s: %w", path, err)
 	}
 	fileStr := util.NormalizeLF(string(content))
-	oldStr := util.NormalizeLF(in.OldStr)
-	newStr := util.NormalizeLF(in.NewStr)
 
-	// Line-range mode: the model already knows where the text is, so string
-	// matching is theatre. This is the escape hatch that stops bulk edits from
-	// reaching for a shell heredoc.
+	// applyEdit is the single matching implementation: multi_edit and
+	// write(mode=edit) all route through it, so diagnostics, the fuzzy
+	// fallback, and replace_all cannot drift between surfaces. in.Path is the
+	// resolved path so a miss diagnostic names something openable.
+	in.Path = path
 	rangeMode := in.StartLine > 0 || in.EndLine > 0
-	if rangeMode {
-		end := in.EndLine
-		if end == 0 {
-			end = in.StartLine
-		}
-		oldStr, err = replacementRange(fileStr, in.StartLine, end)
-		if err != nil {
+	next, err := applyEdit(fileStr, in)
+	if err != nil {
+		if rangeMode {
 			return tooldef.Result{}, fmt.Errorf("edit %s: %w", path, err)
 		}
-		if oldStr == "" {
-			return tooldef.Result{}, fmt.Errorf("edit %s: lines %d-%d are empty", path, in.StartLine, end)
-		}
-	} else if oldStr == "" {
-		return tooldef.Result{}, errors.New("edit requires old_str, or start_line/end_line")
+		return tooldef.Result{}, err
 	}
 
-	count := strings.Count(fileStr, oldStr)
-	if count == 0 && in.Fuzzy && !rangeMode {
-		// Whitespace-tolerant fallback: match ignoring leading indentation, then
-		// replace the EXACT file text that matched (never the model's spacing, or
-		// the edit would rewrite indentation as a side effect).
-		if real, ok := findIgnoringIndent(fileStr, oldStr); ok {
-			oldStr = real
-			count = strings.Count(fileStr, oldStr)
-		}
-	}
-	if count == 0 {
-		return tooldef.Result{}, errors.New(diagnoseEditMiss(fileStr, oldStr).render(path, in.OldStr))
-	}
-	if count > 1 {
-		return tooldef.Result{}, errors.New(ambiguityReport(fileStr, oldStr, path, count))
-	}
-
-	newContent := strings.Replace(fileStr, oldStr, newStr, 1)
-
-	if err := os.WriteFile(path, []byte(newContent), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(next), 0o644); err != nil {
 		return tooldef.Result{}, fmt.Errorf("failed to write file %s: %w", path, err)
 	}
 
 	display := tooldef.RelToCwd(ctx, path)
 	body := fmt.Sprintf("Updated %s.\n\n%s", display,
-		util.GenerateFileDiff(path, fileStr, newContent, 3))
+		util.GenerateFileDiff(path, fileStr, next, 3))
 
 	return tooldef.Result{
 		Content: body,
