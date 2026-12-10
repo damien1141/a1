@@ -23,6 +23,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/damien1141/a1/internal/debuglog"
 )
 
 // maxTotalBytes caps the whole store. Writes evict oldest-first until the
@@ -75,7 +77,11 @@ func Save(content string) (string, error) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		return "", err
 	}
-	evict(dir)
+	// The write itself succeeded, so a partial eviction does not fail the
+	// save — but it is no longer silent either: the store may be over cap.
+	if err := evict(dir); err != nil {
+		debuglog.Logf("artifacts: eviction incomplete, store over cap: %v", err)
+	}
 	return path, nil
 }
 
@@ -83,10 +89,15 @@ func Save(content string) (string, error) {
 // newest write always survives, even when it alone exceeds the cap: the
 // store must hold at least the artifact this call just saved, or Save
 // would return a path to a file it deleted a moment ago.
-func evict(dir string) {
+//
+// A removal failure (EACCES, EPERM) leaves that artifact on disk and the
+// store over cap, so it is reported rather than swallowed; the loop keeps
+// removing older files either way, since a failed removal does not free the
+// bytes it was counted against.
+func evict(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return
+		return nil // nothing to evict from; not an error the caller can act on
 	}
 	type ent struct {
 		name string
@@ -109,7 +120,7 @@ func evict(dir string) {
 		total += info.Size()
 	}
 	if total <= maxTotalBytes {
-		return
+		return nil
 	}
 	sort.Slice(ents, func(i, j int) bool {
 		if ents[i].mod.Equal(ents[j].mod) {
@@ -119,15 +130,26 @@ func evict(dir string) {
 		}
 		return ents[i].mod.Before(ents[j].mod)
 	})
+	var firstErr error
+	var failed int
 	for i, e := range ents {
 		if total <= maxTotalBytes {
-			return
+			return nil
 		}
 		if i == len(ents)-1 {
-			return // the newest write survives, even oversized
+			break // the newest write survives, even oversized
 		}
-		if os.Remove(filepath.Join(dir, e.name)) == nil {
-			total -= e.size
+		if err := os.Remove(filepath.Join(dir, e.name)); err != nil {
+			failed++
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
+		total -= e.size
 	}
+	if failed > 0 {
+		return fmt.Errorf("%d artifact(s) not removed (first: %w)", failed, firstErr)
+	}
+	return nil
 }

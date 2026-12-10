@@ -12,6 +12,7 @@ func defaultSensitivePaths() []string {
 		return []string{
 			"/.ssh",
 			"/.a1/config.yaml",
+			"/.a1/a1.db",
 			"/etc/shadow",
 			"/etc/passwd",
 		}
@@ -19,6 +20,16 @@ func defaultSensitivePaths() []string {
 	return []string{
 		filepath.Join(home, ".ssh"),
 		filepath.Join(home, ".a1", "config.yaml"),
+		// The session/config store: a1.db holds conversation history,
+		// memories, and personas (the -wal/-shm carry the same data
+		// before checkpoint); the .bak is a full-config backup with API
+		// keys. None of these is something the model's read/edit tools
+		// have a legitimate reason to touch — the harness reaches the DB
+		// through SQLite, not the permission gate.
+		filepath.Join(home, ".a1", "config.yaml.bak"),
+		filepath.Join(home, ".a1", "a1.db"),
+		filepath.Join(home, ".a1", "a1.db-shm"),
+		filepath.Join(home, ".a1", "a1.db-wal"),
 		filepath.Join(home, ".aws", "credentials"),
 		filepath.Join(home, ".gnupg"),
 		"/etc/shadow",

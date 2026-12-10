@@ -3,7 +3,9 @@ package configserver
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,7 +73,6 @@ type ConfigDoc struct {
 	Schedules []map[string]any `yaml:"schedules,omitempty" json:"schedules,omitempty"`
 }
 
-// ModelDoc describes a single model entry.
 // ModelDoc describes a single model entry. APIKeys round-trips the
 // credential pool (extra keys beyond api_key); it is declared here for the
 // same reason BrowserDoc.Proxy is — a field the editor form does not know
@@ -307,10 +308,20 @@ const (
 	modelListBodyLimit    = int64(4 << 20)
 )
 
+// configTokenCookie names the session cookie Start() sets when the editor
+// page loads. The browser replays it on every same-origin /api/* fetch, so
+// the editor's JavaScript needs no token plumbing; a raw local request
+// without the cookie is refused.
+const configTokenCookie = "a1_config_token"
+
 // Handler bundles the config file path with shared config-server helpers.
 type Handler struct {
 	ConfigPath string
 	configHTML []byte
+	// configToken, when non-empty, is required on every /api/* request via
+	// the configTokenCookie cookie. Start() generates one per run; a Handler
+	// built directly (tests) leaves it empty and skips the check.
+	configToken string
 }
 
 //go:embed config.html
@@ -336,9 +347,26 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeConfigErr(w, http.StatusForbidden, errors.New("request origin is not allowed"))
 		return
 	}
+	// Loopback binding stops remote hosts, but every local process shares
+	// 127.0.0.1. The cookie Start() sets on the editor page is the only
+	// credential a raw local caller lacks, so every non-page request must
+	// carry it once a token is armed.
+	if r.URL.Path != "/" && !h.hasConfigToken(r) {
+		writeConfigErr(w, http.StatusForbidden, errors.New("missing or invalid config token"))
+		return
+	}
 
 	switch r.URL.Path {
 	case "/":
+		if h.configToken != "" {
+			http.SetCookie(w, &http.Cookie{
+				Name:     configTokenCookie,
+				Value:    h.configToken,
+				Path:     "/",
+				HttpOnly: true, // the page never needs to read it; fetch replays it
+				SameSite: http.SameSiteStrictMode,
+			})
+		}
 		html, err := h.loadHTML()
 		if err != nil {
 			writeConfigErr(w, http.StatusInternalServerError, err)
@@ -771,6 +799,17 @@ func isLoopbackHost(rawHost string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// hasConfigToken reports whether the request carries the cookie matching the
+// armed token. With no token armed (a Handler built directly, e.g. in tests)
+// there is nothing to check, so it passes.
+func (h *Handler) hasConfigToken(r *http.Request) bool {
+	if h.configToken == "" {
+		return true
+	}
+	c, err := r.Cookie(configTokenCookie)
+	return err == nil && c.Value == h.configToken
+}
+
 func readConfigDoc(path string) (*ConfigDoc, error) {
 	doc := &ConfigDoc{}
 	data, err := os.ReadFile(path)
@@ -835,13 +874,21 @@ func writeConfigDoc(path string, doc *ConfigDoc) error {
 	if err != nil {
 		return err
 	}
+	// config.yaml holds provider API keys: owner-only read/write (0600).
+	// WriteFile applies the mode only on creation, so a pre-existing 0644
+	// file would keep it — the chmod afterwards enforces 0600 either way.
 	if cur, err := os.ReadFile(path); err == nil {
-		//nolint:gosec // G306: config backup stays user-readable
-		if err := os.WriteFile(path+".bak", cur, 0o644); err != nil {
+		if err := os.WriteFile(path+".bak", cur, 0o600); err != nil {
 			return fmt.Errorf("backup config: %w", err)
 		}
+		if err := os.Chmod(path+".bak", 0o600); err != nil {
+			return fmt.Errorf("backup config perms: %w", err)
+		}
 	}
-	return os.WriteFile(path, data, 0o644) //nolint:gosec // G306: config.yaml is meant to be user-readable
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o600)
 }
 
 func writeConfigJSON(w http.ResponseWriter, v any) {
@@ -876,8 +923,18 @@ func Start(ctx context.Context, configPath string) (string, func(), error) {
 	addr := ln.Addr().(*net.TCPAddr)
 	pageURL := fmt.Sprintf("http://127.0.0.1:%d/", addr.Port)
 
+	// Arm a per-run token: the editor page sets it as an HttpOnly cookie, and
+	// every /api/* request must replay it. Loopback binding alone would let
+	// any local process read/write the config (API keys included); the cookie
+	// is the one credential a raw local caller does not have.
+	token := make([]byte, 16)
+	if _, err := rand.Read(token); err != nil {
+		_ = ln.Close()
+		return "", nil, fmt.Errorf("config token: %w", err)
+	}
+
 	srv := &http.Server{
-		Handler:           &Handler{ConfigPath: configPath, configHTML: page},
+		Handler:           &Handler{ConfigPath: configPath, configHTML: page, configToken: hex.EncodeToString(token)},
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

@@ -330,6 +330,13 @@ func (p *Proc) rpcWait(
 	p.pending[id] = ch
 	p.mu.Unlock()
 
+	// The closed.Load() checks above are fast-path early-outs, not a
+	// guarantee: `closed` is atomic and can flip any time after them, so
+	// this write is the authoritative guard — if the process closed, stdin
+	// is closed and Write errors here. That path calls terminate →
+	// finish → failPending, which drains the pending channel we just
+	// registered, so the TOCTOU window leaks nothing and never blocks (ch
+	// is buffered).
 	if err := p.wr.Write(typ, pxb.FlagHasID, id, body); err != nil {
 		p.terminate()
 		if waitCtx.Err() != nil {

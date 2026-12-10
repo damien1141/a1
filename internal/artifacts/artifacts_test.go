@@ -93,3 +93,37 @@ func TestSaveUnderCapKeepsEverything(t *testing.T) {
 		assert.NoError(t, err, "under cap nothing is evicted: %s", p)
 	}
 }
+
+// TestEvictReportsRemovalFailure pins the anti-swallow contract: a removal
+// that fails (read-only dir → EACCES) is reported to the caller instead of
+// being dropped, so Save can log that the store may be over cap. Skipped as
+// root — root bypasses directory permission checks, so the EACCES scenario
+// is unreachable.
+func TestEvictReportsRemovalFailure(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory permissions; EACCES eviction unreachable")
+	}
+	home := withHome(t)
+	orig := maxTotalBytes
+	maxTotalBytes = 100
+	t.Cleanup(func() { maxTotalBytes = orig })
+
+	dir := filepath.Join(home, ".a1", "artifacts")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	// Two artifacts over the cap; name order == write order, so the oldest
+	// (1000-) is what eviction tries to remove first.
+	old := filepath.Join(dir, "1000-aaaa.txt")
+	require.NoError(t, os.WriteFile(old, []byte(strings.Repeat("a", 80)), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "2000-bbbb.txt"), []byte(strings.Repeat("b", 80)), 0o600))
+
+	// Read-only dir: ReadDir still works, but os.Remove fails with EACCES.
+	require.NoError(t, os.Chmod(dir, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+	err := evict(dir)
+	require.Error(t, err, "a failed removal is reported, not swallowed")
+	assert.Contains(t, err.Error(), "not removed")
+
+	_, statErr := os.Stat(old)
+	assert.NoError(t, statErr, "the artifact eviction could not remove is still on disk")
+}

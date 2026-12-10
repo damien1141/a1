@@ -156,6 +156,45 @@ func TestReadSensitiveDeny(t *testing.T) {
 	require.Equal(t, Deny, dec)
 }
 
+// TestReadSessionStoreDenied pins the session/config store on the sensitive
+// deny list: a1.db (conversation history, memories, personas) and the
+// config.yaml.bak backup (API keys) must not be readable via the model's
+// read tool. IsSensitivePath is pure string matching, so the files need not
+// exist for the check.
+func TestReadSessionStoreDenied(t *testing.T) {
+	g, err := NewGate(DefaultPolicy(), t.TempDir())
+	require.NoError(t, err)
+	home, _ := os.UserHomeDir()
+	for _, p := range []string{
+		filepath.Join(home, ".a1", "a1.db"),
+		filepath.Join(home, ".a1", "config.yaml.bak"),
+	} {
+		dec, _ := g.Check(t.Context(), Request{
+			Action: ActionRead,
+			Tool:   "read",
+			Paths:  []string{p},
+		})
+		require.Equal(t, Deny, dec, "read of %s should be denied", p)
+	}
+}
+
+// TestReadSessionStoreDeniedInYolo pins the finding's exact concern: yolo
+// folds Ask → Allow, but a sensitive path is a hard Deny, so the session
+// store stays unreadable even when the user said "stop asking".
+func TestReadSessionStoreDeniedInYolo(t *testing.T) {
+	p := DefaultPolicy()
+	p.Mode = ModeYolo
+	g, err := NewGate(p, t.TempDir())
+	require.NoError(t, err)
+	home, _ := os.UserHomeDir()
+	dec, _ := g.Check(t.Context(), Request{
+		Action: ActionRead,
+		Tool:   "read",
+		Paths:  []string{filepath.Join(home, ".a1", "a1.db")},
+	})
+	require.Equal(t, Deny, dec, "yolo folds Ask but never a sensitive-path Deny")
+}
+
 func TestCheckReadOutsideWorkspaceAsks(t *testing.T) {
 	ws := t.TempDir()
 	g, err := NewGate(DefaultPolicy(), ws)

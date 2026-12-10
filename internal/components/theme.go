@@ -144,6 +144,12 @@ func ThemeByName(name string) (Theme, bool) {
 }
 
 // IdentityOrSuccess returns Identity when set, else Success (legacy / zero Theme).
+//
+// "Set" is detected as Fg.Kind != 0, which is really "an indexed or RGB color
+// was chosen" — xui.DefaultColor() is Kind 0, the same as the zero value, so
+// it is indistinguishable from unset. A theme that wants this fallback to
+// fire must therefore leave Identity alone (or set it to DefaultColor); a
+// theme that wants to win the fallback must pick ColorIndex/ColorRGB.
 func (th Theme) IdentityOrSuccess() xui.Style {
 	if th.Identity.Fg.Kind != 0 {
 		return th.Identity
@@ -152,6 +158,12 @@ func (th Theme) IdentityOrSuccess() xui.Style {
 }
 
 // TitleOrForeground returns Title when set, else bold Foreground.
+//
+// Same Kind != 0 "set" test as IdentityOrSuccess: DefaultColor (Kind 0)
+// counts as unset. TerminalTheme relies on this on purpose — it leaves Title
+// at DefaultColor so the bold-Foreground fallback below is what renders —
+// so do not "fix" TerminalTheme's Title to a real color without deciding it
+// should now override the foreground.
 func (th Theme) TitleOrForeground() xui.Style {
 	if th.Title.Fg.Kind != 0 {
 		st := th.Title

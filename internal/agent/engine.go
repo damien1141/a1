@@ -54,10 +54,18 @@ var ErrMaxRounds = errors.New("exceeded maximum tool rounds")
 // ActiveEngine is the currently running agent engine, if any. It is set by
 // the TUI controller when a loop starts and cleared when it stops. Tools use
 // ActiveEngine() to inspect or mutate session-local permission state.
+//
+// This is one half of a deliberate two-registry mirror. engineaccess keeps a
+// second copy keyed on its minimal Engine interface so permissiontool can
+// reach the gate without importing internal/agent (agent imports tools, so
+// tools→agent would be an import cycle). SetActiveEngine writes both; they
+// must never diverge, and the nil path below is the one place that is easy
+// to get wrong.
 var activeEngine atomic.Value
 
 // SetActiveEngine registers the active engine for tool/harness access.
-// Pass nil to clear.
+// Pass nil to clear. It mirrors the engine into engineaccess (see the
+// activeEngine comment for why two registries exist).
 func SetActiveEngine(engine *Engine) {
 	activeEngine.Store(engine)
 	if engine == nil {
@@ -863,14 +871,19 @@ func (engine *Engine) applyPersonaSettings() {
 	//    provider needs that provider's wire shape, not the main one's.
 	if p.Model != "" {
 		if engine.personaModelResolver != nil {
-			if m, ok := engine.personaModelResolver(p.Model); ok {
+			m, ok := engine.personaModelResolver(p.Model)
+			if !ok {
+				// Resolver miss → keep the previous modelCfg. The user
+				// will see the wrong model in use; better to keep a
+				// working model than to break the engine. Log it so a
+				// misconfigured persona setting is traceable instead of
+				// silently ignored.
+				debuglog.Logf("agent: persona model %q not resolvable — keeping %q", p.Model, engine.modelCfg.Name)
+			} else {
 				engine.modelCfg = m
 				engine.hooks = model.HooksFor(m.Name)
 				engine.resetWindowForModel(m)
 			}
-			// Resolver miss → keep the previous modelCfg. The user
-			// will see the wrong model in use; better to keep a
-			// working model than to break the engine.
 		}
 	} else if engine.modelCfg.Name != engine.baseModelCfg.Name {
 		engine.modelCfg = engine.baseModelCfg
@@ -882,6 +895,12 @@ func (engine *Engine) applyPersonaSettings() {
 	//    The setter rebuilds the surface's gate, so the restriction (or
 	//    its removal) is live from the very next tool call.
 	if engine.permissionModeSetter == nil {
+		// No setter (headless surfaces). If the persona actually asked
+		// for a mode, say so — a silent no-op is indistinguishable from
+		// an applied one without this line.
+		if p.PermissionMode != "" {
+			debuglog.Logf("agent: persona wants permission mode %q but no setter is wired — not applied", p.PermissionMode)
+		}
 		return
 	}
 	if p.PermissionMode != "" {
@@ -935,7 +954,9 @@ func (engine *Engine) bindExecutor(registry tools.Registry) {
 // wiring wins; otherwise persisted sessions keep receipts next to the
 // session file (evidence.jsonl) so the protected ratchet survives resume,
 // and in-memory sessions get a memory-only ledger. A corrupt receipt file
-// never breaks the loop — it logs and starts from a clean slate. Config-
+// never breaks the loop — it logs and starts from a clean slate (the cost:
+// a resume from corruption loses the prior turn's regression ratchet, so
+// checks that were already green must re-earn their evidence). Config-
 // defined checks (config.yaml `checks:`) are installed on the default
 // ledger; a bad success pattern logs and drops the set rather than
 // blocking engine construction.
@@ -1098,6 +1119,34 @@ func (engine *Engine) SeedTaskContract(checks []string, enforce bool) {
 	engine.taskContract.declare(valid)
 }
 
+// resetTurnState zeroes the per-turn engine state for a fresh user prompt.
+// Every counter, gate, and streak that must not leak across turns is reset
+// here — add new per-turn state to this function, not ad hoc in Loop, so a
+// new counter can't be forgotten. Ordering note: turnContract must be reset
+// before applyContractSeed re-injects a fleet seed, which the caller does
+// after this returns.
+func (engine *Engine) resetTurnState() {
+	// Zero-rank stop (Phase 3): a fresh user prompt starts a fresh
+	// contract, and the verification-round counter the contract gate
+	// buys against starts at zero.
+	engine.turnContract.reset()
+	// Verify-on-stop: fresh mutation state for the fresh turn.
+	engine.turnVerify.reset()
+	// Declared-budget gate (Phase 5): a fresh user prompt starts a fresh
+	// budget, and the live round counter the budget tool declares against
+	// starts at zero.
+	engine.turnBudget.reset()
+	engine.toolRoundsLive.Store(0)
+	// Verdict gate (Phase 2): per-turn evidence ratchet. Any verdicts left
+	// undrained by an aborted prior turn are stale for this one — discard
+	// them so the candidate marker stays honest.
+	engine.executor.DrainEvidenceVerdicts()
+	// Tool loop guardrails: fresh state for the fresh prompt. The streaks
+	// are per-turn by design — a new user message is a new experiment, and
+	// re-reads or re-tries after it are never flagged.
+	engine.executor.ResetLoopGuard()
+}
+
 // applyContractSeed re-applies the fleet-inherited contract seed after a
 // per-Loop reset. Called at every Loop entry; a no-op for unseeded engines
 // (every pre-Bet-04 session is byte-identical).
@@ -1186,8 +1235,10 @@ func (engine *Engine) ContextTokens() int {
 		return 0
 	}
 	totalBytes := 0
-	// System prompt: the template + project context + MCP block, as
-	// built by prompt.Build (same call the client constructor makes).
+	// System prompt: whatever systemPrompt() resolves to — the built
+	// template + project context + MCP block normally, or the persona's
+	// verbatim prompt when the active persona opts into takeover. The
+	// same call the client constructor makes.
 	sysPrompt := engine.systemPrompt()
 	totalBytes += len(sysPrompt)
 	// Messages: the full conversation including tool messages.
@@ -1259,6 +1310,10 @@ func toolsSchemaValueBytes(v any) int {
 		}
 		return n
 	default:
+		// Numbers, bools, null: counted as 0. This is a rough byte
+		// estimate for the /context footer, not an exact serializer —
+		// scalars are a negligible share of a tool schema, and naming
+		// each type would buy precision the footer does not need.
 		return 0
 	}
 }
@@ -1446,6 +1501,18 @@ func (engine *Engine) recentUserMessages(maxCount int) []string {
 	return collected
 }
 
+// harnessNote builds a synthetic steering message from the harness
+// (zero-rank, verify-stop, completion nudge, verdict gate, budget grace,
+// tool-budget, extension steer). These are appended to the session as
+// user-role turns so the model sees them mid-loop, but the user never
+// typed them. Marking them Runtime keeps transcript surfaces, compaction
+// turn detection, usage accounting, and the memory outlet's
+// recentUserMessages from treating them as user turns — consolidation
+// never resolves pronouns against them or extracts memories from them.
+func harnessNote(content string) llm.Message {
+	return llm.Message{Role: llm.RoleUser, Content: content, Runtime: true}
+}
+
 // LoopOpts configures a single agent loop turn.
 type LoopOpts struct {
 	// PendingSkills are skill names the user selected in the composer.
@@ -1520,15 +1587,13 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 
 		toolRounds := 0
 		toolCallsUsed := 0
-		// Zero-rank stop (Phase 3): a fresh user prompt starts a
-		// fresh contract, and the verification-round counter the
-		// contract gate buys against starts at zero.
-		engine.turnContract.reset()
-		// Verify-on-stop: fresh mutation state for the fresh turn.
-		engine.turnVerify.reset()
 		// Verify-on-stop nudge budget: the gate is a brake, not a
 		// wall — after the budget the model's answer stands.
 		verifyNudges := 0
+		// Zero-rank, verify, budget, verdict-ratchet, and loop-guard
+		// state all reset in one call, so a new per-turn counter added
+		// to resetTurnState can't be skipped here.
+		engine.resetTurnState()
 		// Learning loop: preempt any in-flight review fork —
 		// self-improvement never overlaps a live user turn — then
 		// tick the memory counter for this turn.
@@ -1540,20 +1605,6 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 		// for — the parent's declared finish line, every turn.
 		engine.applyContractSeed()
 		zeroRankRounds := 0
-		// Declared-budget gate (Phase 5): a fresh user prompt starts
-		// a fresh budget, and the live round counter the budget tool
-		// declares against starts at zero.
-		engine.turnBudget.reset()
-		engine.toolRoundsLive.Store(0)
-		// Verdict gate (Phase 2): per-turn evidence ratchet. Any verdicts
-		// left undrained by an aborted prior turn are stale for this
-		// one — discard them so the candidate marker stays honest.
-		engine.executor.DrainEvidenceVerdicts()
-		// Tool loop guardrails: fresh state for the fresh prompt. The
-		// streaks are per-turn by design — a new user message is a new
-		// experiment, and re-reads or re-tries after it are never
-		// flagged.
-		engine.executor.ResetLoopGuard()
 		evGate := engine.newEvidenceGate()
 		// Overflow recovery state (doc/context-folding-math.md §5):
 		// overflowStreak counts consecutive recoveries and resets on
@@ -1595,6 +1646,10 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 
 			msg, completeEvent, err := engine.streamTurn(ctx, yield, msgs)
 			if err != nil {
+				// Stream-error ladder, in order: (1) text or reasoning
+				// already delivered → persist it and surface, never retry;
+				// (2) context overflow → recovery compaction; (3) transient
+				// transport error → bounded engine retry; else surface.
 				// Delivered-partial contract (hermes partial_result):
 				// a stream that already showed text or reasoning is
 				// terminal — the delivered text is the reply body,
@@ -1754,7 +1809,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 			// runs until the model stops requesting tools. This mirrors the
 			// maxToolCalls budget, which toolBudgetUnlimited() suppresses for the
 			// same reason; without it a --yolo run still dead-ended at the
-			// default 64-round cap.
+			// default round cap (defaultMaxToolRounds).
 			if len(msg.ToolCalls) > 0 && toolRounds >= engine.maxRounds && !engine.toolBudgetUnlimited() {
 				if engine.continueAsk == nil {
 					yield(nil, fmt.Errorf("agent: %w (%d)", ErrMaxRounds, engine.maxRounds))
@@ -1819,7 +1874,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 				// the end, an exhausted budget stops the
 				// turn with the residual set surfaced.
 				if zr := engine.zeroRankCheck(&zeroRankRounds); zr.Note != "" || zr.Continue || zr.Stop {
-					if err := engine.session.Append(llm.Message{Role: llm.RoleUser, Content: zr.Note}); err != nil {
+					if err := engine.session.Append(harnessNote(zr.Note)); err != nil {
 						yield(nil, err)
 						return
 					}
@@ -1848,7 +1903,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 				// nudges only when memory.completion_nudge is "on".
 				engine.logCompletionScore(ctx)
 				if note := engine.verifyStopCheck(&verifyNudges); note != "" {
-					if err := engine.session.Append(llm.Message{Role: llm.RoleUser, Content: note}); err != nil {
+					if err := engine.session.Append(harnessNote(note)); err != nil {
 						yield(nil, err)
 						return
 					}
@@ -1861,7 +1916,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 				// for verification must not also be held for completeness — two
 				// brakes on one answer reads as the harness arguing with itself.
 				if note := engine.CompletionNudgeNote(ctx, &verifyNudges); note != "" {
-					if err := engine.session.Append(llm.Message{Role: llm.RoleUser, Content: note}); err != nil {
+					if err := engine.session.Append(harnessNote(note)); err != nil {
 						yield(nil, err)
 						return
 					}
@@ -1875,9 +1930,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 					if steerMsg == "" {
 						steerMsg = "continue"
 					}
-					if err := engine.session.Append(
-						llm.Message{Role: llm.RoleUser, Content: steerMsg},
-					); err != nil {
+					if err := engine.session.Append(harnessNote(steerMsg)); err != nil {
 						yield(nil, err)
 						return
 					}
@@ -1960,6 +2013,11 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 					return
 				}
 			}
+			// The -1 mirrors the toolRounds++ above: EmitTurnStart fired
+			// with the pre-increment index at the top of this round, so
+			// TurnEnd must carry that same index to balance it. The
+			// final-answer path (below) passes toolRounds unadjusted
+			// because it never increments.
 			engine.extensions.EmitTurnEnd(toolRounds - 1)
 			// Verdict gate (Phase 2): judge the completed batch
 			// against its pre-candidate evidence — enforced rollback
@@ -1971,7 +2029,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 			// a regression is still rejected on the way out.
 			action := evGate.afterBatch(ctx, preEvidence, len(engine.executor.DrainEvidenceVerdicts()) > 0, mutating)
 			if action.Note != "" {
-				if err := engine.session.Append(llm.Message{Role: llm.RoleUser, Content: action.Note}); err != nil {
+				if err := engine.session.Append(harnessNote(action.Note)); err != nil {
 					yield(nil, err)
 					return
 				}
@@ -2004,7 +2062,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 					"System note: tool call budget (%d) reached — the turn was stopped. Raise the cap from the command palette (Max tool calls) or ask to continue.",
 					engine.maxToolCalls.Load(),
 				)
-				if err := engine.session.Append(llm.Message{Role: llm.RoleUser, Content: note}); err != nil {
+				if err := engine.session.Append(harnessNote(note)); err != nil {
 					yield(nil, err)
 					return
 				}
@@ -2025,7 +2083,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 			// note then.
 			if budget.Grace && engine.turnBudget.stillSpent(toolRounds) {
 				note := engine.budgetGraceNote(toolRounds)
-				if err := engine.session.Append(llm.Message{Role: llm.RoleUser, Content: note}); err != nil {
+				if err := engine.session.Append(harnessNote(note)); err != nil {
 					yield(nil, err)
 					return
 				}

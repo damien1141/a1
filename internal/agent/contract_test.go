@@ -378,3 +378,46 @@ func TestZeroRankNoEvidenceBlocksToo(t *testing.T) {
 	assert.Contains(t, blocked[0], "NO EVIDENCE: go-vet")
 	require.Len(t, userNotes(engine, "turn certified complete"), 1)
 }
+
+// TestHarnessNotesAreRuntimeMarked is the regression test for the memory
+// consolidation leak: synthetic harness notes are appended to the session
+// as user-role turns so the model sees them mid-loop. If they are not
+// Runtime-marked, recentUserMessages feeds them to the consolidation LLM
+// as real user utterances, and the consolidator resolves pronouns against
+// (or extracts memories from) harness text the user never wrote.
+func TestHarnessNotesAreRuntimeMarked(t *testing.T) {
+	server, _ := scriptedLLMServer([]scriptedRound{
+		{Tool: "contract", Args: `{"checks":["go-build"]}`},
+		{Tool: "bash", Args: `{"command":"go build ./..."}`}, // fails
+		{Text: "done"}, // blocked → residual note
+		{Tool: "bash", Args: `{"command":"go build ./..."}`}, // passes
+		{Text: "done"}, // certified
+	})
+	defer server.Close()
+
+	bash := sequencedBashTool("\n(exit error: exit status 1)", "")
+	engine := newZeroRankEngine(t, server.URL, bash)
+
+	require.NoError(t, drainLoop(t, engine, "make it build"))
+
+	// The residual note is in context (the model saw it and steered on it)…
+	require.Len(t, userNotes(engine, "[contract] the turn cannot end yet"), 1)
+
+	// …but it is Runtime-marked, so transcript/compaction/usage surfaces
+	// treat it as ambient harness context, not conversation.
+	var found bool
+	for _, msg := range engine.session.BuildContext() {
+		if msg.Role == llm.RoleUser && strings.Contains(msg.Content, "[contract] the turn cannot end yet") {
+			assert.True(t, msg.Runtime,
+				"harness notes must be Runtime-marked so memory consolidation never sees them as user turns")
+			found = true
+		}
+	}
+	require.True(t, found, "residual note not found in context")
+
+	// The consolidation conversation context excludes it entirely.
+	for _, m := range engine.recentUserMessages(50) {
+		assert.NotContains(t, m, "[contract] the turn cannot end yet",
+			"recentUserMessages must not feed harness notes to the consolidator as user turns")
+	}
+}
