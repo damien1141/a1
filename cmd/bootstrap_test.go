@@ -46,6 +46,10 @@ func TestShouldBootstrapWhenInBinDir(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		binName += ".exe"
 	}
+	// The bin dir is no longer pre-created at startup (ensureGlobalDirs
+	// leaves it to the download path); the test creates it explicitly, as
+	// toolmanager.DownloadTool does before extracting.
+	require.NoError(t, os.MkdirAll(p.Global().BinDir(), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(p.Global().BinDir(), binName), []byte("x"), 0o755))
 
 	assert.False(t, shouldBootstrap(p, "fd"))

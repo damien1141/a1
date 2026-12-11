@@ -107,3 +107,23 @@ func TestBuildMCPCatalog(t *testing.T) {
 	require.NotContains(t, got, `"properties"`)
 	require.NotContains(t, got, "inputSchema")
 }
+
+// The thinking-discipline block is the channeling half of the anti-overthink
+// steering: the gates say WHAT to think about, this says how much thinking is
+// enough and what visible text is allowed to say. Without caps the 5-Gate
+// Loop legitimizes unlimited deliberation — the structural message would
+// stay "thinking is the job" even after the aphorism says otherwise.
+func TestBuildIncludesThinkingDiscipline(t *testing.T) {
+	got := Build("", false, 0, nil)
+	assert.Contains(t, got, "Thinking is a tool for deciding the next action")
+	assert.Contains(t, got, "the next thing you do is call the tool",
+		"thinking must terminate in action, not more thinking")
+	assert.Contains(t, got, "a few sentences and ends in a decision",
+		"per-gate cap: the gates are a checklist, not an essay")
+	assert.Contains(t, got, "deliberation growing while action isn't",
+		"ratio-based escalation signal, compatible with the gates")
+	assert.Contains(t, got, "Decide once",
+		"no re-litigating settled decisions")
+	assert.Contains(t, got, "No narration mid-turn",
+		"scoped to mid-turn: the G1 frame line is the one allowed pre-action text")
+}

@@ -442,13 +442,10 @@ func (s *Server) guard(next http.HandlerFunc) http.HandlerFunc {
 func (s *Server) configRoutes(mux *http.ServeMux) {
 	cfg := &configserver.Handler{ConfigPath: s.configPath()}
 
-	// The editor document lives at /settings, but configserver.Handler matches
-	// on the exact path "/" for its page. Rewrite just that one request so the
-	// document is served, and leave every API path untouched: config.html's
-	// fetches are root-relative (/api/config) and routed directly below.
-	mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) {
-		cfg.ServeHTTP(w, editorPageRequest(r))
-	})
+	// /settings serves the SPA shell; the app's boot deep-link check opens
+	// the full config editor over the chat. configserver.Handler keeps the
+	// API routes below (its fetches are root-relative).
+	mux.HandleFunc("GET /settings", s.handlePage)
 
 	for _, route := range []string{"GET /api/config", "GET /api/stats"} {
 		mux.HandleFunc(route, cfg.ServeHTTP)

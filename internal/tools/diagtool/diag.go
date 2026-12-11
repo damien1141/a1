@@ -40,8 +40,9 @@ var diagDescription = `Check the workspace or look up a symbol.
 Modes (path defaults to ./...):
 - vet (default): go vet — compile errors plus suspicious constructs
 - build: go build — compile errors only, faster on a large tree
-- definition: where is ` + "`symbol`" + ` declared? Returns file:line for every match.
-- hover: declaration signature plus its doc comment.
+- definition: where is ` + "`symbol`" + ` declared? (Go source scan — returns
+  file:line for every match.)
+- hover: declaration signature plus its doc comment. (Go.)
 
 Run vet/build after editing, before claiming a change works; empty means it
 type-checks.`
@@ -65,7 +66,7 @@ func DiagnosticsTool() tooldef.Tool {
 					},
 					"symbol": llm.Object{
 						"type":        "string",
-						"description": "Declared name to find (required for definition/hover). Example: Store.Forget is not needed — just Forget.",
+						"description": "Declared Go name to find (required for definition/hover). Example: Store.Forget is not needed — just Forget.",
 					},
 					"limit": llm.Object{
 						"type": "integer",

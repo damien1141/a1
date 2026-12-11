@@ -218,9 +218,9 @@ export function ChatArea({ messages, pendingAsk, onAnswer, statusText, sessionKe
         // the initial jump fire intermediate "scrolled away" events (pill
         // flash) and lagging behind fast streams. Smoothness is requested
         // explicitly per-call in scrollToBottom instead.
-        class="flex-1 overflow-y-auto px-6 py-6"
+        class="flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-10 lg:py-8 xl:px-16"
       >
-        <div class="max-w-chat mx-auto" ref={contentRef}>
+        <div class="max-w-chat mx-auto lg:max-w-[860px] xl:max-w-[1000px] 2xl:max-w-[1140px]" ref={contentRef}>
           {onQuote && <SelectionMenu rootRef={contentRef} onQuote={onQuote} />}
           {plan.map((item) => {
             if (item.kind === 'toolgroup') {
@@ -599,11 +599,11 @@ function MessageBubble({
   }
 
   return (
-    <div class={`mb-6 animate-msg-in group ${isUser ? 'flex flex-col items-end' : ''}`}>
+    <div class={`mb-6 lg:mb-8 animate-msg-in group ${isUser ? 'flex flex-col items-end' : ''}`}>
       {isUser ? (
         editing ? (
           <div class="max-w-[85%] w-full animate-fade-in">
-            <div class="px-4 py-3 rounded-chat bg-seal-light border border-seal/40 focus-within:border-seal transition-colors duration-fast">
+            <div class="px-4 py-3 rounded-xl rounded-tr-sm bg-seal-light border border-seal/40 focus-within:border-seal transition-colors duration-fast">
               <textarea
                 value={draft}
                 onInput={(e) => setDraft((e.target as HTMLTextAreaElement).value)}
@@ -639,8 +639,11 @@ function MessageBubble({
           </div>
         ) : (
           <>
-            <div class="max-w-[85%] px-4 py-3 rounded-chat bg-seal-light text-ink group-hover:border-seal/30 transition-colors duration-fast">
-              <div class="md-content text-sm whitespace-pre-wrap">{message.text}</div>
+            {/* ZCode speech-bubble anatomy: rounded-xl with the top-right
+                corner cut (sent-message corner), a visible hairline border,
+                right-aligned. The seal tint stays — a1's design language. */}
+            <div class="max-w-[85%] px-4 py-3 rounded-xl rounded-tr-sm border border-seal/25 bg-seal-light text-ink group-hover:border-seal/45 transition-colors duration-fast">
+              <div class="md-content text-sm lg:text-[15px] xl:text-base whitespace-pre-wrap">{message.text}</div>
             </div>
             <div class="msg-actions mt-1 flex-row-reverse">
               <CopyButton getText={() => message.text} title="Copy message" />
@@ -678,7 +681,7 @@ function MessageBubble({
               paragraph box behind). */}
           {!!(message.text && message.text.trim()) && (
             <div
-              class={`md-content text-sm ${isStreamingText ? 'streaming' : ''}`}
+              class={`md-content text-sm lg:text-[15px] xl:text-base ${isStreamingText ? 'streaming' : ''}`}
               dangerouslySetInnerHTML={{ __html: renderMarkdown(message.text) }}
             />
           )}
@@ -859,7 +862,12 @@ function ToolCluster({ tools }: { tools: api.ToolRun[] }) {
 // detail wraps instead of truncating — expanding a cluster is how you read
 // the full query/command the header preview clipped. Mixed groups keep the
 // name on every row so "fetch / read / fetch" stays legible.
+// ToolCall — ZCode-style collapsible tool row: a compact summary line
+// (status icon, tool name, one-line detail) that expands into a detail card
+// carrying the full detail, output, and error. The old flat row showed the
+// detail inline in full and never surfaced output/error at all.
 function ToolCall({ tool, index, showName }: { tool: api.ToolRun; index?: number; showName?: boolean }) {
+  const [open, setOpen] = useState(false);
   const statusIcon = () => {
     switch (tool.status) {
       case 'in_progress':
@@ -873,23 +881,60 @@ function ToolCall({ tool, index, showName }: { tool: api.ToolRun; index?: number
     }
   };
 
+  const detail = (tool.detail || '').trim();
+  const output = (tool.output || '').trim();
+  const error = (tool.error || '').trim();
+  const expandable = !!(detail || output || error);
+
   return (
-    <div class="flex items-start gap-2 px-2.5 py-1 text-xs animate-fade-in">
-      <span class="mt-0.5 flex-shrink-0 inline-flex">{statusIcon()}</span>
-      {index !== undefined && (
-        <span class="mt-0.5 w-4 flex-shrink-0 text-right font-mono text-[10px] leading-none text-ink-muted/70 tabular-nums select-none">
-          {index}
+    <div class="animate-fade-in">
+      <button
+        type="button"
+        class={`flex w-full items-center gap-2 px-2.5 py-1 text-xs text-left rounded-sm transition-colors duration-fast ${
+          expandable ? 'cursor-pointer hover:bg-paper-sunk/60' : 'cursor-default'
+        }`}
+        onClick={() => expandable && setOpen(!open)}
+        aria-expanded={expandable ? open : undefined}
+      >
+        <span class="flex-shrink-0 inline-flex">{statusIcon()}</span>
+        {index !== undefined && (
+          <span class="w-4 flex-shrink-0 text-right font-mono text-[10px] leading-none text-ink-muted/70 tabular-nums select-none">
+            {index}
+          </span>
+        )}
+        <span class={`font-mono font-medium text-tool flex-shrink-0 ${showName ? '' : 'hidden'}`}>
+          {tool.name}
         </span>
-      )}
-      {showName && (
-        <span class="mt-0.5 flex-shrink-0 font-mono font-medium text-tool">{tool.name}</span>
-      )}
-      {tool.detail ? (
-        <span class="flex-1 min-w-0 whitespace-pre-wrap break-words text-ink-muted">{tool.detail}</span>
-      ) : !showName ? (
-        <span class="font-mono font-medium text-tool">{tool.name}</span>
-      ) : (
-        <span class="flex-1 text-ink-muted/50">(no detail)</span>
+        {detail ? (
+          <span class="flex-1 min-w-0 truncate text-ink-muted">{detail}</span>
+        ) : (
+          <span class="flex-1 min-w-0 font-mono font-medium text-tool truncate">{tool.name}</span>
+        )}
+        {expandable && (
+          <ChevronDown
+            size={12}
+            class={`flex-shrink-0 text-ink-muted transition-transform duration-fast ${open ? 'rotate-180' : ''}`}
+          />
+        )}
+      </button>
+      {open && expandable && (
+        <div class="mx-2.5 mb-1.5 mt-0.5 space-y-2 rounded-lg border border-hairline bg-paper-sunk/40 p-2.5 animate-fade-in">
+          {detail && (
+            <pre class="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-ink-muted">
+              {detail}
+            </pre>
+          )}
+          {output && (
+            <pre class="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-ink">
+              {output}
+            </pre>
+          )}
+          {error && (
+            <pre class="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-cinnabar">
+              {error}
+            </pre>
+          )}
+        </div>
       )}
     </div>
   );

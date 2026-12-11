@@ -1,0 +1,102 @@
+# 2026/12/11 00:50:51.536906 [TestParseCount] [rapid] draw n: -2
+# 2026/12/11 00:50:51.536918 [TestParseCount] [rapid] draw big: "04714333052915202011"
+# 2026/12/11 00:50:51.536946 [TestParseCount] 
+# 	Error Trace:	/home/damien/Documents/Code/a1/internal/util/diffreview/prop_test.go:62
+# 	            				/home/damien/go/pkg/mod/pgregory.net/rapid@v1.3.0/engine.go:458
+# 	            				/home/damien/go/pkg/mod/pgregory.net/rapid@v1.3.0/engine.go:467
+# 	            				/home/damien/go/pkg/mod/pgregory.net/rapid@v1.3.0/engine.go:292
+# 	            				/home/damien/go/pkg/mod/pgregory.net/rapid@v1.3.0/engine.go:207
+# 	            				/home/damien/Documents/Code/a1/internal/util/diffreview/prop_test.go:50
+# 	            				/usr/lib/go/src/runtime/asm_amd64.s:1264
+# 	Error:      	An error is expected but got nil.
+# 	Test:       	TestParseCount
+# 	Messages:   	overflow must error, not wrap
+# 
+v0.4.8#1621947553139827557
+0x1cadb843af1f78
+0x38125aa12e24
+0x1
+0x158405cdc84443
+0x0
+0xbfece49a503f2
+0x0
+0x8073660991042
+0x0
+0x711bef7536fe1
+0x4
+0xdbb90830f78b1
+0x0
+0x1bc32cb34d155f
+0xa
+0x7
+0x98389f8a7e52c
+0x0
+0x1dd1fdfef82df1
+0x1
+0x14f9b58af046f5
+0x0
+0xd810f1dae7515
+0x4
+0x7c01dd39191fe
+0x0
+0xfac0a3b1e4af6
+0xc
+0x3
+0xae9bb89be5a21
+0x0
+0x8cacd633b8922
+0x3
+0x79c7c4c8cc24a
+0x0
+0xf65e79875bcbc
+0x3
+0x13c6f748861823
+0x0
+0x523586347d030
+0x0
+0x1494e50f5345bf
+0x0
+0x1b8be2c5a0dff1
+0x5
+0x896c01dfa84be
+0x0
+0x4c9fb3a9bc898
+0x2
+0x80dbb97d14f28
+0x0
+0x1c9cc22bb23f9c
+0x9
+0x1af0aab386201
+0x0
+0x1a5a503001cdf0
+0x1
+0xc1d3343a81d52
+0x0
+0xad152e53d9d5e
+0x5
+0x1401f068a8e5fa
+0x0
+0x19fbc5b5ac9b7b
+0x2
+0x1984761e827490
+0x0
+0x17bb0e3a1607a4
+0x0
+0xae7bbf723d30f
+0x0
+0xa30ec21a38c72
+0xe
+0x2
+0xbf8a14d8b069
+0x0
+0x17e60a15d0518
+0x0
+0x7cb95844ab5b0
+0x0
+0x4e5bcdbc0e353
+0x1
+0x440b50f4229ca
+0x0
+0xb621ad754caf3
+0x1
+0xe8b9ecb2573

@@ -12,9 +12,11 @@
 // record contradicts.
 //
 // The ledger is deliberately conservative: only well-understood commands
-// (go build/vet/test, pytest, cargo test) produce records, ambiguous
-// compound-command failures record nothing, and canceled or timed-out runs
-// are ignored — incomplete output must never poison the evidence state.
+// produce records — the Go toolchain (build/vet/test), pytest, cargo
+// (test/clippy/build), and the polyglot suite family (js-test, ts-typecheck,
+// playwright, mypy, ruff, eslint, dotnet-test) — ambiguous compound-command
+// failures record nothing, and canceled or timed-out runs are ignored:
+// incomplete output must never poison the evidence state.
 package evidence
 
 import (

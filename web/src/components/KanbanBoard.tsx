@@ -35,6 +35,7 @@ interface DropEvent {
 interface Props {
   status: api.PersonalStatus | null;
   onToast: (t: api.ToastPayload) => void;
+  onOpenConfig: () => void;
   class?: string;
 }
 
@@ -46,7 +47,7 @@ interface EditDraft {
   originalCol: string;
 }
 
-export function KanbanBoard({ status, onToast, class: cls }: Props) {
+export function KanbanBoard({ status, onToast, onOpenConfig, class: cls }: Props) {
   const [board, setBoard] = useState<api.KanbanBoardResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -318,7 +319,7 @@ export function KanbanBoard({ status, onToast, class: cls }: Props) {
           <button
             type="button"
             class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs border border-hairline bg-paper text-ink-light hover:text-seal hover:border-seal/40 transition-colors duration-fast"
-            onClick={() => window.open('/settings', '_blank')}
+            onClick={() => onOpenConfig()}
           >
             <SettingsIcon size={12} /> Open config
           </button>

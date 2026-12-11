@@ -1,0 +1,17 @@
+# 2026/12/11 00:47:52.218267 [TestParseTextDetailAttachment] [rapid] draw note: ","
+# 2026/12/11 00:47:52.218287 [TestParseTextDetailAttachment] 
+# 	Error Trace:	/home/damien/Documents/Code/a1/internal/todo/prop_test.go:69
+# 	            				/home/damien/go/pkg/mod/pgregory.net/rapid@v1.3.0/engine.go:458
+# 	            				/home/damien/go/pkg/mod/pgregory.net/rapid@v1.3.0/engine.go:467
+# 	            				/home/damien/go/pkg/mod/pgregory.net/rapid@v1.3.0/engine.go:292
+# 	            				/home/damien/go/pkg/mod/pgregory.net/rapid@v1.3.0/engine.go:207
+# 	            				/home/damien/Documents/Code/a1/internal/todo/prop_test.go:61
+# 	Error:      	"[{0 task false false false}]" should have 2 item(s), but has 1
+# 	Test:       	TestParseTextDetailAttachment
+# 
+v0.4.8#1177722837426596958
+0x0
+0x0
+0x0
+0x1
+0x0

@@ -53,7 +53,7 @@ func BashTool() tooldef.Tool {
 				Properties: llm.Object{
 					"command": llm.Object{
 						"type":        "string",
-						"description": "Shell command (run/start modes), e.g. go test ./...",
+						"description": "Shell command (required for run/start modes; ignored by ps/attach/kill), e.g. go test ./...", 
 					},
 					"mode": llm.Object{
 						"type":        "string",
@@ -86,7 +86,11 @@ func BashTool() tooldef.Tool {
 						"description": "Foreground timeout in seconds; default 300, clamped to [1, 3600] (out-of-range values clamp, not error). Background shells run until killed.",
 					},
 				},
-				Required: []string{"command"},
+				// command is deliberately NOT in Required: modes ps/kill/attach do not
+// take one, and a schema-level requirement forced a dummy command on those
+// calls. The handler validates per mode with teaching errors ("mode start
+// requires a command", "mode attach requires shell_id", "empty command").
+Required: []string{},
 			},
 		},
 		DetailFromArgs: func(input json.RawMessage) string {

@@ -14,6 +14,8 @@ type Pool struct {
 	mu      sync.Mutex
 	servers map[string]ServerConfig
 	clients map[string]Client
+	// missing names env vars referenced but unset, per server (see ExpandEnv).
+	missing map[string][]string
 }
 
 // DoctorResult is one row from Doctor.
@@ -36,7 +38,9 @@ func NewPool(servers map[string]ServerConfig) *Pool {
 }
 
 // LoadPool loads config for projectConfigPath (e.g. <root>/.a1/mcp.json)
-// and returns a pool, or nil when disabled.
+// and returns a pool, or nil when disabled. Env references (${VAR},
+// ${VAR:-default}) in the config are expanded here; unset variables are
+// kept raw and reported by Doctor.
 func LoadPool(projectConfigPath string) (*Pool, error) {
 	if Disabled() {
 		return nil, nil
@@ -45,7 +49,18 @@ func LoadPool(projectConfigPath string) (*Pool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewPool(servers), nil
+	pool := &Pool{servers: make(map[string]ServerConfig, len(servers)), clients: map[string]Client{}}
+	for name, cfg := range servers {
+		expanded, miss := expandServerConfig(cfg)
+		pool.servers[name] = expanded
+		if len(miss) > 0 {
+			if pool.missing == nil {
+				pool.missing = map[string][]string{}
+			}
+			pool.missing[name] = miss
+		}
+	}
+	return pool, nil
 }
 
 // ServerNames returns sorted configured server names.
@@ -114,8 +129,13 @@ func (p *Pool) Doctor(ctx context.Context) []DoctorResult {
 func (p *Pool) doctorOne(ctx context.Context, name string) DoctorResult {
 	p.mu.Lock()
 	cfg := p.servers[name]
+	miss := p.missing[name]
 	p.mu.Unlock()
 
+	if len(miss) > 0 {
+		sort.Strings(miss)
+		return DoctorResult{Name: name, OK: false, Detail: "unset env vars: " + strings.Join(miss, ", ")}
+	}
 	if err := validateServerConfig(cfg); err != nil {
 		return DoctorResult{Name: name, OK: false, Detail: err.Error()}
 	}

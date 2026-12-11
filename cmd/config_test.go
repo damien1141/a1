@@ -160,23 +160,14 @@ func TestConfigHandlerValidation(t *testing.T) {
 	require.Contains(t, string(data), "name: m")
 }
 
-func TestConfigHandlerServesPage(t *testing.T) {
+// TestConfigHandlerPageRetired pins the cutover: the standalone editor page
+// is gone — the editor lives in the web app's bundle — so the Handler's root
+// path must 404 instead of serving HTML.
+func TestConfigHandlerPageRetired(t *testing.T) {
 	h := &configserver.Handler{ConfigPath: filepath.Join(t.TempDir(), "config.yaml")}
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody))
-	require.Equal(t, http.StatusOK, rr.Code)
-	body := rr.Body.String()
-	assert.Contains(t, body, `id="langToggle"`)
-	assert.Contains(t, body, "a1-config-lang")
-	assert.Contains(t, body, "配置中心")
-	assert.Contains(t, body, "Config")
-	require.Contains(t, body, `type: "password"`)
-	assert.Contains(t, body, "tokens")
-	assert.Contains(t, body, "seconds")
-	assert.Contains(t, body, "apiRouter")
-	assert.Contains(t, body, "thinkLevel")
-	assert.Contains(t, body, "/api/config")
-	assert.Contains(t, body, "/api/models")
+	require.Equal(t, http.StatusNotFound, rr.Code)
 }
 
 func TestConfigHandlerListsModels(t *testing.T) {

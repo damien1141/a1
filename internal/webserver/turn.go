@@ -2,7 +2,6 @@ package webserver
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/damien1141/a1/internal/agent"
 	"github.com/damien1141/a1/internal/permission"
@@ -29,17 +28,4 @@ func loopOpts() agent.LoopOpts { return agent.LoopOpts{} }
 // permissionAskResult converts the browser's answer into the engine's contract.
 func permissionAskResult(approved bool, feedback string) permission.AskResult {
 	return permission.AskResult{Approved: approved, Feedback: feedback}
-}
-
-// editorPageRequest clones r with its path rewritten to "/". The editor is
-// served at /settings for a stable, guessable URL, but configserver's handler
-// matches its document on the exact path "/". Cloning keeps the original
-// request — and therefore anything a middleware or the mux sees — untouched.
-func editorPageRequest(r *http.Request) *http.Request {
-	uri := *r.URL
-	uri.Path = "/"
-	uri.RawPath = ""
-	page := r.Clone(r.Context())
-	page.URL = &uri
-	return page
 }

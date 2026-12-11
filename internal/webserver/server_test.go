@@ -227,17 +227,20 @@ func TestHubDropsStalledSubscriber(t *testing.T) {
 	}
 }
 
-func TestSettingsRouteServesEditorPage(t *testing.T) {
-	s := &Server{}
+func TestSettingsRouteServesSpaShell(t *testing.T) {
+	// page is loaded from the embedded dist by render.go's init(); a bare
+	// Server{page: page} mirrors what NewServer builds.
+	s := &Server{page: page}
 	mux := s.routes()
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", "/settings", http.NoBody))
 	assert.Equal(t, http.StatusOK, rec.Code)
-	// The editor document is served, not a redirect or a blank shell.
-	assert.Contains(t, rec.Body.String(), `id="langToggle"`)
-	assert.Contains(t, rec.Body.String(), "/api/config")
-	assert.Contains(t, rec.Body.String(), "a1-config-lang")
+	// /settings serves the SPA shell; the app's boot deep-link opens the
+	// config editor overlay. The retired config.html page must not come back.
+	body := rec.Body.String()
+	assert.Contains(t, body, `id="app"`)
+	assert.NotContains(t, body, `id="langToggle"`, "the old editor page must not be served")
 }
 
 func TestSettingsRouteDoesNotShadowChatRoutes(t *testing.T) {
@@ -246,15 +249,15 @@ func TestSettingsRouteDoesNotShadowChatRoutes(t *testing.T) {
 
 	// Mounting the editor must not claim the chat API paths. A zero-value
 	// Server has no project, so /api/sessions answers 500 rather than the
-	// editor document — what matters is that it is not the HTML page.
+	// SPA shell — what matters is that it is not the HTML page.
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", "/api/sessions", http.NoBody))
 	assert.NotEqual(t, http.StatusOK, rec.Code, "a projectless server cannot list sessions")
 	assert.NotContains(
 		t,
 		rec.Body.String(),
-		`id="langToggle"`,
-		"the editor document must not be served for chat routes",
+		`id="app"`,
+		"the SPA shell must not be served for chat routes",
 	)
 	assert.Contains(t, rec.Header().Get("Content-Type"), "application/json")
 }

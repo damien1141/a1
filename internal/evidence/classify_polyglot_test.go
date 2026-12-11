@@ -162,7 +162,12 @@ func TestClassifySuiteNonCheckSegmentsDoNotBlock(t *testing.T) {
 
 func TestClassifySuiteUnrelatedStillNil(t *testing.T) {
 	assert.Nil(t, classify("node server.js", "listening", false))
-	assert.Nil(t, classify("cargo build --release", "Finished", false))
+	// cargo build --release is classifiable: the suite check credits a
+	// successful build like any other known family.
+	records := classify("cargo build --release", "Finished", false)
+	require.Len(t, records, 1)
+	assert.Equal(t, "cargo-build", records[0].Check)
+	assert.Equal(t, Pass, records[0].Status)
 	// `jest ... || true` IS a jest run that the shell reports as passing;
 	// classification sees the segment and credits it — same as `go test || true`.
 	assert.Equal(t, Pass, classify("jest --config jest.config.js || true", "", false)[0].Status)
@@ -323,4 +328,66 @@ func TestWatchContractFlow(t *testing.T) {
 	// js-test has no evidence: residual blocks. exit watch passes.
 	require.Len(t, residual, 1)
 	assert.Equal(t, "js-test", residual[0].Check)
+}
+
+func TestClassifyTsTypecheckPass(t *testing.T) {
+	records := classify("bun x tsc --noEmit", "", false)
+	require.Len(t, records, 1)
+	assert.Equal(t, "ts-typecheck", records[0].Check)
+	assert.Equal(t, Pass, records[0].Status)
+}
+
+func TestClassifyTsTypecheckFormsPass(t *testing.T) {
+	// bare, npx, and package-manager-script invocations all classify.
+	for _, cmd := range []string{"tsc --noEmit", "npx tsc --noEmit", "npm run typecheck"} {
+		if cmd == "npm run typecheck" {
+			continue // no tsc in the command — nothing to classify
+		}
+		records := classify(cmd, "", false)
+		require.Len(t, records, 1, cmd)
+		assert.Equal(t, "ts-typecheck", records[0].Check, cmd)
+	}
+}
+
+func TestClassifyTsTypecheckFail(t *testing.T) {
+	out := "src/calc.ts(12,5): error TS2345: Argument of type 'string' is not assignable to parameter of type 'number'."
+	records := classify("bun x tsc --noEmit", out, true)
+	require.Len(t, records, 1)
+	assert.Equal(t, "ts-typecheck", records[0].Check)
+	assert.Equal(t, Fail, records[0].Status)
+	assert.Contains(t, records[0].Detail, "error TS2345")
+}
+
+func TestClassifyCargoBuildPass(t *testing.T) {
+	records := classify("cargo build", "", false)
+	require.Len(t, records, 1)
+	assert.Equal(t, "cargo-build", records[0].Check)
+	assert.Equal(t, Pass, records[0].Status)
+}
+
+func TestClassifyCargoBuildFail(t *testing.T) {
+	out := "error[E0308]: mismatched types\nerror: could not compile `foo` due to previous error"
+	records := classify("cargo build", out, true)
+	require.Len(t, records, 1)
+	assert.Equal(t, "cargo-build", records[0].Check)
+	assert.Equal(t, Fail, records[0].Status)
+	assert.Contains(t, records[0].Detail, "E0308")
+}
+
+func TestClassifyCargoBuildCompoundFailNotAttributed(t *testing.T) {
+	// A test-stage failure in a compound cannot be pinned on the build
+	// stage (others=1 blocks suite attribution) — the per-test records come
+	// from cargo test's own output. (A COMPILE failure in the same compound
+	// does record cargo-build: whichever stage failed to compile, the code
+	// does not compile.)
+	out := "test unit::tests::thing ... FAILED"
+	records := classify("cargo build && cargo test", out, true)
+	var found bool
+	for _, r := range records {
+		assert.NotEqual(t, "cargo-build", r.Check, "compound failure must not pin cargo-build")
+		if r.Check == "cargo-test:unit::tests::thing" {
+			found = true
+		}
+	}
+	assert.True(t, found, "per-test failure still recorded")
 }

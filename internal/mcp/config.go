@@ -7,10 +7,14 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
 const envDisable = "A1_MCP"
+
+// envRef matches ${VAR} / ${VAR:-default} env references in config strings.
+var envRef = regexp.MustCompile(`\$\{[^}]+\}`)
 
 // ServerConfig describes one MCP server.
 type ServerConfig struct {
@@ -31,6 +35,65 @@ type fileShape struct {
 func Disabled() bool {
 	v := strings.TrimSpace(strings.ToLower(os.Getenv(envDisable)))
 	return v == "0" || v == "false" || v == "off" || v == "no"
+}
+
+// ExpandEnv expands ${VAR} and ${VAR:-default} references in s, the same way
+// claude-code expands env references in MCP configs. Unset variables keep
+// their original ${…} text and are reported in the returned missing list.
+func ExpandEnv(s string) (string, []string) {
+	var missing []string
+	out := envRef.ReplaceAllStringFunc(s, func(match string) string {
+		body := match[2 : len(match)-1]
+		name, def, hasDef := strings.Cut(body, ":-")
+		if v, ok := os.LookupEnv(name); ok {
+			return v
+		}
+		if hasDef {
+			return def
+		}
+		missing = append(missing, name)
+		return match
+	})
+	return out, missing
+}
+
+// expandServerConfig expands env references across every string field of cfg.
+// Missing variables are collected; the affected strings keep their raw ${…}
+// text so doctor can name them instead of failing obscurely at spawn time.
+func expandServerConfig(cfg ServerConfig) (ServerConfig, []string) {
+	var missing []string
+	ex := func(s string) string {
+		v, m := ExpandEnv(s)
+		missing = append(missing, m...)
+		return v
+	}
+	out := cfg
+	if len(cfg.Command) > 0 {
+		out.Command = make([]string, len(cfg.Command))
+		for i, a := range cfg.Command {
+			out.Command[i] = ex(a)
+		}
+	}
+	if len(cfg.Args) > 0 {
+		out.Args = make([]string, len(cfg.Args))
+		for i, a := range cfg.Args {
+			out.Args[i] = ex(a)
+		}
+	}
+	out.URL = ex(cfg.URL)
+	if len(cfg.Headers) > 0 {
+		out.Headers = make(map[string]string, len(cfg.Headers))
+		for k, v := range cfg.Headers {
+			out.Headers[ex(k)] = ex(v)
+		}
+	}
+	if len(cfg.Env) > 0 {
+		out.Env = make(map[string]string, len(cfg.Env))
+		for k, v := range cfg.Env {
+			out.Env[k] = ex(v)
+		}
+	}
+	return out, missing
 }
 
 // UserConfigPath returns ~/.a1/mcp.json.
@@ -101,6 +164,56 @@ func SaveUser(servers map[string]ServerConfig) error {
 	if err != nil {
 		return err
 	}
+	return saveFile(path, servers)
+}
+
+// AddServer upserts one server in the user config (keeps other user servers;
+// does not rewrite project-only entries into the user file).
+func AddServer(name string, cfg ServerConfig) error {
+	path, err := UserConfigPath()
+	if err != nil {
+		return err
+	}
+	return UpsertServer(path, name, cfg)
+}
+
+// UpsertServer upserts one server into the config file at path, keeping the
+// other entries of that file. Used for both scopes: the user file and the
+// project file are the same JSON shape.
+func UpsertServer(path, name string, cfg ServerConfig) error {
+	servers := map[string]ServerConfig{}
+	if err := mergeFile(path, servers); err != nil {
+		return err
+	}
+	servers[name] = cfg
+	return saveFile(path, servers)
+}
+
+// RemoveServer deletes a server from the user config.
+func RemoveServer(name string) (bool, error) {
+	path, err := UserConfigPath()
+	if err != nil {
+		return false, err
+	}
+	return DeleteServerFrom(path, name)
+}
+
+// DeleteServerFrom removes a server from the config file at path. It reports
+// whether the server existed there.
+func DeleteServerFrom(path, name string) (bool, error) {
+	servers := map[string]ServerConfig{}
+	if err := mergeFile(path, servers); err != nil {
+		return false, err
+	}
+	if _, ok := servers[name]; !ok {
+		return false, nil
+	}
+	delete(servers, name)
+	return true, saveFile(path, servers)
+}
+
+// saveFile writes servers as the mcp.json document at path.
+func saveFile(path string, servers map[string]ServerConfig) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -113,38 +226,6 @@ func SaveUser(servers map[string]ServerConfig) error {
 	}
 	data = append(data, '\n')
 	return os.WriteFile(path, data, 0o644) //nolint:gosec // G306: mcp.json is meant to be user-readable
-}
-
-// AddServer upserts one server in the user config (keeps other user servers;
-// does not rewrite project-only entries into the user file).
-func AddServer(name string, cfg ServerConfig) error {
-	path, err := UserConfigPath()
-	if err != nil {
-		return err
-	}
-	servers := map[string]ServerConfig{}
-	if err := mergeFile(path, servers); err != nil {
-		return err
-	}
-	servers[name] = cfg
-	return SaveUser(servers)
-}
-
-// RemoveServer deletes a server from the user config.
-func RemoveServer(name string) (bool, error) {
-	path, err := UserConfigPath()
-	if err != nil {
-		return false, err
-	}
-	servers := map[string]ServerConfig{}
-	if err := mergeFile(path, servers); err != nil {
-		return false, err
-	}
-	if _, ok := servers[name]; !ok {
-		return false, nil
-	}
-	delete(servers, name)
-	return true, SaveUser(servers)
 }
 
 // CmdLine returns the full argv for spawning the server.

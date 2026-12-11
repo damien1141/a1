@@ -35,7 +35,7 @@ interface Props {
   slashCommands: SlashCommand[];
   onSlashCommand: (cmd: SlashCommand) => void;
   onSelectSession: (id: string) => void;
-  onOpenOverlay: (kind: 'personas' | 'skills' | 'extensions' | 'mail' | 'mail-accounts') => void;
+  onOpenOverlay: (kind: 'personas' | 'skills' | 'extensions' | 'mail' | 'mail-accounts' | 'config-editor') => void;
   // onOpenFiles raises the split-screen file browser pane (chunk 5) —
   // not an overlay kind, because the pane is a sibling surface that
   // stays up while the user works. filesOpen/onToggleFiles drive the
@@ -155,11 +155,11 @@ export function Dashboard({
             card was even full. 6xl gives the grid room while keeping the widget
             row readable — the calendar/kanban below reflow into the extra space
             rather than stretching. */}
-        <div class="max-w-6xl mx-auto px-6 pt-10 pb-6">
+        <div class="max-w-6xl mx-auto px-6 pt-10 pb-6 lg:px-10 xl:max-w-[1320px] 2xl:max-w-[1480px]">
           {/* Hero: the brand mark, bigger than the chat-mode composer's,
               with the same staggered rise the welcome screen had. */}
-          <div class="flex flex-col items-center mb-8 animate-rise-in">
-            <Dodec size={64} class="dodec-hero mb-4" />
+          <div class="flex flex-col items-center mb-5 animate-rise-in">
+            <Dodec size={64} class="dodec-hero mb-3" />
             <h1 class="text-center font-serif text-2xl text-ink-light">What should we work on today?</h1>
             {persona && persona.id !== 'default' && (
               <span class="persona-chip flex items-center gap-2 pl-1 pr-2.5 py-1 mt-3 rounded-lg bg-paper-card border border-hairline shadow-sm">
@@ -174,7 +174,7 @@ export function Dashboard({
               and a 3-track grid cannot express a 50/50 split without leaving a
               third unused. On six tracks every ratio lands whole — usage 4+2,
               calendar 3+3. */}
-          <div class="grid grid-cols-1 lg:grid-cols-6 gap-4 animate-rise-in" style={{ animationDelay: '80ms' }}>
+          <div class="grid grid-cols-1 lg:grid-cols-6 gap-4 lg:gap-5 animate-rise-in" style={{ animationDelay: '80ms' }}>
             {/* Usage tracker: the widest card — 53 weeks want the room. */}
             <Card title="Usage" class="lg:col-span-4">
               {usageFailed ? (
@@ -234,9 +234,9 @@ export function Dashboard({
                 horizontal by nature), then calendar and mail split it evenly —
                 3 + 3 of six — so neither dominates. Both expand into their
                 overlays for the full view. */}
-            <KanbanBoard status={personal} onToast={onToast} class="lg:col-span-6" />
-            <AgendaCalendar status={personal} class="lg:col-span-3" />
-            <MailCard status={personal} onOpenReader={() => onOpenOverlay('mail')} onConfigure={() => onOpenOverlay('mail-accounts')} version={mailVersion} class="lg:col-span-3" />
+            <KanbanBoard status={personal} onToast={onToast} onOpenConfig={() => onOpenOverlay('config-editor')} class="lg:col-span-6" />
+            <AgendaCalendar status={personal} onOpenConfig={() => onOpenOverlay('config-editor')} class="lg:col-span-3" />
+            <MailCard status={personal} onOpenReader={() => onOpenOverlay('mail')} onConfigure={() => onOpenOverlay('mail-accounts')} onOpenConfig={() => onOpenOverlay('config-editor')} version={mailVersion} class="lg:col-span-3" />
           </div>
 
           {/* Quick actions. */}
@@ -245,7 +245,7 @@ export function Dashboard({
             <button
               type="button"
               class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs text-ink-light bg-paper-card border border-hairline shadow-sm hover:text-seal hover:border-seal/40 hover:translate-y-[-1px] transition-all duration-fast"
-              onClick={() => window.open('/settings', '_blank')}
+              onClick={() => onOpenOverlay('config-editor')}
             >
               <SettingsIcon size={12} /> Config editor
             </button>
@@ -283,8 +283,8 @@ export function Dashboard({
           duplicate; the composer takes the dock's full width. Submitting
           from here is the welcome flow verbatim — the chat view takes
           over. */}
-      <div class="flex-shrink-0 border-t border-hairline bg-paper/90 backdrop-blur px-6 py-4">
-        <div class="max-w-chat mx-auto animate-rise-in" style={{ animationDelay: '60ms' }}>
+      <div class="flex-shrink-0 border-t border-hairline bg-paper/90 backdrop-blur px-6 py-4 lg:px-10">
+        <div class="max-w-chat mx-auto lg:max-w-[860px] xl:max-w-[1000px] 2xl:max-w-[1140px] animate-rise-in" style={{ animationDelay: '60ms' }}>
           <InputBar
             onSend={onSend}
             onCancel={onCancel}

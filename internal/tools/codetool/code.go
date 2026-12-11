@@ -125,6 +125,37 @@ func CodeTool() tooldef.Tool {
 						"type":        "string",
 						"description": "Directory or file to analyze (mode-dependent). Example: ./internal/tools",
 					},
+					// Mode-dependent params: runCode forwards raw input
+					// verbatim, so declaring them is what makes those modes
+					// drivable from the schema.
+					"questions": llm.Object{
+						"type": "object",
+						"description": "mode=judge: question definitions JSON, e.g. {\"todo\": {\"type\": \"noul\", \"criteria\": {...}}}. Types: noul|choice|score.",
+					},
+					"state": llm.Object{
+						"type": "string",
+						"description": "mode=judge: the text/JSON judged once against the questions.",
+					},
+					"files": llm.Object{
+						"type": "string",
+						"description": "mode=judge: comma-separated globs, each judged independently.",
+					},
+					"task": llm.Object{
+						"type": "string",
+						"description": "mode=token: description of the work being budgeted.",
+					},
+					"total": llm.Object{
+						"type": "integer",
+						"description": "mode=token: token budget to allocate.",
+					},
+					"run": llm.Object{
+						"type": "string",
+						"description": "mode=runtime: regex selecting tests to run.",
+					},
+					"text": llm.Object{
+						"type": "string",
+						"description": "mode=error: error text to match. mode=stack: the pasted trace.",
+					},
 					"glob": llm.Object{
 						"type":        "string",
 						"description": "File pattern filter (mode-dependent). Example: *.go",

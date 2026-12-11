@@ -1,6 +1,7 @@
 package project
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -65,9 +66,7 @@ func TestDiscoverCreatesGlobalDirs(t *testing.T) {
 
 	for _, dir := range []string{
 		p.Global().Root(),
-		p.Global().BinDir(),
 		p.Global().SkillsDir(),
-		p.Global().ExtensionsDir(),
 		p.Global().SessionBase(),
 		p.Global().JobsDir(),
 	} {
@@ -76,6 +75,12 @@ func TestDiscoverCreatesGlobalDirs(t *testing.T) {
 		if err == nil {
 			assert.Truef(t, info.IsDir(), "expected %q to be a directory", dir)
 		}
+	}
+	// bin and extensions are created on use, not pre-created: an empty
+	// ~/.a1/bin or ~/.a1/extensions is clutter, not readiness.
+	for _, dir := range []string{p.Global().BinDir(), p.Global().ExtensionsDir()} {
+		_, err := os.Stat(dir)
+		assert.ErrorIsf(t, err, fs.ErrNotExist, "expected dir %q NOT to exist", dir)
 	}
 }
 
@@ -87,6 +92,7 @@ func TestExtensionsDirPath(t *testing.T) {
 func TestLookBinPrefersBinDir(t *testing.T) {
 	p := discoverInTempHome(t)
 	fake := filepath.Join(p.Global().BinDir(), "rg")
+	require.NoError(t, os.MkdirAll(p.Global().BinDir(), 0o755))
 	require.NoError(t, os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755))
 
 	got, err := p.Global().LookBin("rg")
@@ -100,6 +106,7 @@ func TestLookBinFindsWindowsExe(t *testing.T) {
 	}
 	p := discoverInTempHome(t)
 	exe := filepath.Join(p.Global().BinDir(), "fd.exe")
+	require.NoError(t, os.MkdirAll(p.Global().BinDir(), 0o755))
 	require.NoError(t, os.WriteFile(exe, []byte("MZ"), 0o755))
 
 	got, err := p.Global().LookBin("fd")

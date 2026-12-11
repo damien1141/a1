@@ -17,8 +17,12 @@ var (
 	fontDirErr  error
 )
 
-// FontDir returns the cache directory for HarmonyOS Sans TTF files.
-// Creates the directory on first call.
+// getFontDir returns the cache directory path for HarmonyOS Sans TTF
+// files. Deliberately does NOT create it: nothing in the process writes
+// there (the font is installed by the user or dropped in by hand), and a
+// missing directory reads as "no cached font" — every stat below fails and
+// the CSS stack falls back. Pre-creating it only left an empty ~/.a1/fonts
+// behind on every document render.
 func getFontDir() (string, error) {
 	fontDirOnce.Do(func() {
 		home, err := os.UserHomeDir()
@@ -27,10 +31,6 @@ func getFontDir() (string, error) {
 			return
 		}
 		fontDir = filepath.Join(home, ".a1", "fonts")
-		if err := os.MkdirAll(fontDir, 0o755); err != nil {
-			fontDirErr = fmt.Errorf("create font dir: %w", err)
-			return
-		}
 	})
 	return fontDir, fontDirErr
 }

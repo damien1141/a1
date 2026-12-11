@@ -102,3 +102,35 @@ FAIL
 	// Should deduplicate same file:line
 	assert.Contains(t, out.Content, "main_test.go")
 }
+
+// The unrecognized-format branch exists because "No test failures detected"
+// was false comfort for runners the parser does not know (vitest, jest,
+// bun test): the model read "0 failures" as "the suite passed". A known
+// format with no failures must still get the plain verdict.
+func TestRunTestUnrecognizedFormatFlagged(t *testing.T) {
+	input, _ := json.Marshal(map[string]any{
+		"output": "\u276f src/calc.test.ts (2 tests | 1 failed)\n\u00d7 src/calc.test.ts > add > adds numbers",
+	})
+	res, err := TestTool().Run(t.Context(), input)
+	require.NoError(t, err)
+	assert.Contains(t, res.Content, "Unrecognized test output format")
+	assert.Contains(t, res.Content, "src/calc.test.ts", "raw output is echoed")
+}
+
+func TestRunTestKnownFormatNoFailuresStands(t *testing.T) {
+	input, _ := json.Marshal(map[string]any{
+		"output": "ok  \tgithub.com/x/y\t0.042s",
+	})
+	res, err := TestTool().Run(t.Context(), input)
+	require.NoError(t, err)
+	assert.Contains(t, res.Content, "No test failures detected")
+}
+
+func TestRecognizableRunnerMarkers(t *testing.T) {
+	assert.True(t, recognizableRunner("ok  \tpkg\t0.1s"))
+	assert.True(t, recognizableRunner("--- FAIL: TestThing (0.00s)"))
+	assert.True(t, recognizableRunner("panic: runtime error"))
+	assert.True(t, recognizableRunner("FAILED tests/test_a.py::test_thing - AssertionError"))
+	assert.True(t, recognizableRunner("test result: FAILED. 0 passed; 1 failed"))
+	assert.False(t, recognizableRunner("everything is fine, captain"))
+}

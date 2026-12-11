@@ -3,6 +3,8 @@ package tools
 import (
 	"testing"
 
+	"github.com/damien1141/a1/internal/llm"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -140,5 +142,56 @@ func TestDefaultTools_NoDuplicateNames(t *testing.T) {
 			require.False(t, seen[tool.Definition.Name], "duplicate tool name %q in same set", tool.Definition.Name)
 			seen[tool.Definition.Name] = true
 		}
+	}
+}
+
+// ---- Schema-friction guards (tool polish pass) ----
+//
+// Each of these pins a fix for a model-facing friction found in the audit:
+// a schema that hid a working capability behind an undocumented param, or
+// forced dummy args on modes that do not need them.
+
+// paramsOf finds a registered tool by name and returns its schema
+// properties.
+func paramsOf(t *testing.T, name string) llm.Object {
+	t.Helper()
+	for _, tl := range DefaultTools() {
+		if tl.Definition.Name == name {
+			return tl.Definition.Params.Properties
+		}
+	}
+	t.Fatalf("tool %q not registered", name)
+	return nil
+}
+
+// bash: command must NOT be schema-required — ps/kill/attach do not take
+// one, and the handler validates per mode with teaching errors.
+func TestBashCommandNotSchemaRequired(t *testing.T) {
+	for _, tl := range DefaultTools() {
+		if tl.Definition.Name == "bash" {
+			assert.Empty(t, tl.Definition.Params.Required,
+				"bash required-list must stay empty; per-mode handler validation teaches instead")
+			return
+		}
+	}
+	t.Fatal("bash tool not registered")
+}
+
+// context: the journal write surface (action/file/line/outcome) and the
+// snapshot surface (action/branch) are driven by raw-input forwarding to the
+// sub-tools — the schema must declare them or the modes are undrivable.
+func TestContextDeclaresModeDependentParams(t *testing.T) {
+	props := paramsOf(t, "context")
+	for _, name := range []string{"action", "file", "line", "outcome", "branch"} {
+		assert.Contains(t, props, name, "context schema must declare %q (journal/snapshot modes)")
+	}
+}
+
+// code: judge/token/runtime/error/stack params reach the sub-tools via raw
+// forwarding; the schema must declare them.
+func TestCodeDeclaresModeDependentParams(t *testing.T) {
+	props := paramsOf(t, "code")
+	for _, name := range []string{"questions", "state", "files", "task", "total", "run", "text"} {
+		assert.Contains(t, props, name, "code schema must declare %q (mode-dependent params)")
 	}
 }

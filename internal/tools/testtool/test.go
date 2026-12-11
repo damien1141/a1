@@ -22,8 +22,10 @@ const (
 
 var testDescription = `Parse test runner output and extract failures with file:line references.
 
-Supports go test, pytest, and cargo test output. Returns a structured summary
-with failure locations so the agent can jump directly to broken tests.`
+Parses go test, pytest, and cargo test output and returns a structured summary
+with failure locations so the agent can jump directly to broken tests.
+Output in another format (vitest, jest, bun test, ...) is NOT parsed: it comes
+back flagged as unrecognized with the raw output, so read it yourself.`
 
 // TestTool returns the test result interpreter tool definition + handler.
 func TestTool() tooldef.Tool {
@@ -92,6 +94,18 @@ func runTest(ctx context.Context, input json.RawMessage) (tooldef.Result, error)
 
 	failures := parseTestFailures(text)
 	if len(failures) == 0 {
+		// "No failures" is only honest for a format this parser knows. An
+		// unrecognized runner (vitest, jest, bun test, ...) used to get the
+		// same reassurance - false comfort that the suite passed.
+		if !recognizableRunner(text) {
+			body := "Unrecognized test output format - only go test, pytest, and cargo test are parsed. " +
+				"Raw output follows; read it yourself.\n\n" + truncateForEcho(text)
+			return tooldef.Result{
+				Content: body,
+				Detail:  "unrecognized format",
+				Output:  body,
+			}, nil
+		}
 		return tooldef.Result{
 			Content: "No test failures detected in output",
 			Detail:  "0 failures",
@@ -107,6 +121,35 @@ func runTest(ctx context.Context, input json.RawMessage) (tooldef.Result, error)
 	content := strings.Join(out, "\n")
 	detail := fmt.Sprintf("%d failures", len(failures))
 	return tooldef.Result{Content: content, Detail: detail, Output: content}, nil
+}
+
+// recognizableRunner reports whether the output carries a marker of one of
+// the three supported runners. Deliberately loose: a false positive only
+// means the "no failures" verdict stands as before; a false negative tells
+// the model the format is unknown instead of silently passing it.
+func recognizableRunner(text string) bool {
+	for _, re := range []*regexp.Regexp{
+		// go test: package summary lines, verbose test lines, panics.
+		regexp.MustCompile(`(?m)^(ok|FAIL)\s+\S|^--- (PASS|FAIL):|^panic:`),
+		// pytest: node-id status lines or the summary bar.
+		regexp.MustCompile(`(?m)(PASSED|FAILED|ERROR)\s+\S+::|^[ \t]*=+ .*(passed|failed|error)`),
+		// cargo test: per-test result lines or the summary.
+		regexp.MustCompile(`(?m)^test \S+ \.\.\. (ok|FAILED)|^test result:`),
+	} {
+		if re.MatchString(text) {
+			return true
+		}
+	}
+	return false
+}
+
+const unrecognizedEchoLimit = 16384
+
+func truncateForEcho(text string) string {
+	if len(text) <= unrecognizedEchoLimit {
+		return text
+	}
+	return text[:unrecognizedEchoLimit] + fmt.Sprintf("\n\n[... truncated - %d bytes omitted]", len(text)-unrecognizedEchoLimit)
 }
 
 func parseTestFailures(text string) []testFailure {

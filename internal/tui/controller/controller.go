@@ -1417,26 +1417,27 @@ func (c *EngineController) StartForceCompact(ctx context.Context, done func(erro
 		return
 	}
 	go func() {
-		defer c.compacting.Store(false)
+		defer c.compacting.Store(false) // panic safety net; the normal path clears earlier
 		did, err := c.engine.ForceCompact(ctx, func(ev session.Event, _ error) bool {
 			if c.bus != nil && ev != nil {
 				c.publish(SessionEventMsg{Event: ev})
 			}
 			return true
 		})
+		var result error
 		switch {
 		case err != nil:
-			if done != nil {
-				done(err)
-			}
+			result = err
 		case !did:
-			if done != nil {
-				done(ErrNothingToCompact)
-			}
-		default:
-			if done != nil {
-				done(nil)
-			}
+			result = ErrNothingToCompact
+		}
+		// Clear the flag before the callback fires: once done returns, the
+		// controller must no longer report as compacting. Relying on the
+		// defer alone raced the callback (done fired while the flag was
+		// still up, so late observers saw a stuck state).
+		c.compacting.Store(false)
+		if done != nil {
+			done(result)
 		}
 	}()
 }

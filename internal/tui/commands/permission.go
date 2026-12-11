@@ -9,6 +9,7 @@ import (
 	"github.com/damien1141/a1/internal/configserver"
 	"github.com/damien1141/a1/internal/project"
 	"github.com/damien1141/a1/internal/tui/controller"
+	"github.com/damien1141/a1/internal/webserver"
 )
 
 // PermissionCommands owns the /permission slash command.
@@ -97,9 +98,8 @@ func (p *PermissionCommands) handle(args []string) error {
 }
 
 func (p *PermissionCommands) openConfig() {
-	proj := project.GetDefaultProject()
 	ctx := context.Background()
-	pageURL, closeServer, err := configserver.Start(ctx, proj.Global().ConfigFile())
+	pageURL, closeServer, err := webserver.Start(ctx, project.GetDefaultProject(), 0)
 	if err != nil {
 		p.Bus.Publish(controller.ToastMsg{
 			Message:  fmt.Sprintf("failed to start config editor: %v", err),
@@ -108,7 +108,7 @@ func (p *PermissionCommands) openConfig() {
 		})
 		return
 	}
-	configserver.OpenBrowser(ctx, pageURL)
+	configserver.OpenBrowser(ctx, pageURL+"/settings")
 	p.Bus.Publish(controller.ToastMsg{
 		Message:  "opened config editor: " + pageURL,
 		Kind:     toast.ToastInfo,

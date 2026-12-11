@@ -123,6 +123,22 @@ var suiteChecks = []suiteCheck{
 		check: "dotnet-test",
 		diag:  regexp.MustCompile(`(?m)^[ \t]*Failed[ \t]+\S+.*$`),
 	},
+	{
+		// tsc typecheck: bare, via npx/bunx, via a package-manager script, or
+		// `bun x tsc` (a1's own web loop uses the latter). The check proves the
+		// type level only — no tests ran.
+		re:    regexp.MustCompile(`(^|[ \t])((npx|bunx)[ \t]+|(npm|pnpm|yarn)[ \t]+(run|exec)[ \t]+|bun[ \t]+x[ \t]+)?tsc([ \t]|$)`),
+		check: "ts-typecheck",
+		diag:  regexp.MustCompile(`(?m)^.*error TS\d+:.*`),
+	},
+	{
+		// cargo build (the test-binary compile failure path already records
+		// cargo-build via parseCargoTest; this credits a successful build and
+		// attributes a plain build failure).
+		re:    regexp.MustCompile(`(^|[ \t])cargo[ \t]+build([ \t]|$)`),
+		check: "cargo-build",
+		diag:  cargoCompileErrRe,
+	},
 }
 
 // classifySuites applies the suite-level polyglot checks. On success every

@@ -1,11 +1,7 @@
 package configserver
 
 import (
-	"bytes"
 	"context"
-	"crypto/rand"
-	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -308,37 +303,11 @@ const (
 	modelListBodyLimit    = int64(4 << 20)
 )
 
-// configTokenCookie names the session cookie Start() sets when the editor
-// page loads. The browser replays it on every same-origin /api/* fetch, so
-// the editor's JavaScript needs no token plumbing; a raw local request
-// without the cookie is refused.
-const configTokenCookie = "a1_config_token"
-
 // Handler bundles the config file path with shared config-server helpers.
+// The editor page itself lives in the web app (internal/webserver's embedded
+// preact bundle); this handler serves only the JSON API.
 type Handler struct {
 	ConfigPath string
-	configHTML []byte
-	// configToken, when non-empty, is required on every /api/* request via
-	// the configTokenCookie cookie. Start() generates one per run; a Handler
-	// built directly (tests) leaves it empty and skips the check.
-	configToken string
-}
-
-//go:embed config.html
-var embeddedConfigHTML []byte
-
-// loadConfigHTML returns the editor document. The copy embedded in the binary
-// wins so an installed binary works from any directory; locating it on disk was
-// the only mechanism before embed and would silently 500 outside a source tree.
-func loadConfigHTML() ([]byte, error) {
-	if len(embeddedConfigHTML) > 0 {
-		return embeddedConfigHTML, nil
-	}
-	path, err := locateConfigHTML()
-	if err != nil {
-		return nil, err
-	}
-	return os.ReadFile(path)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -347,40 +316,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeConfigErr(w, http.StatusForbidden, errors.New("request origin is not allowed"))
 		return
 	}
-	// Loopback binding stops remote hosts, but every local process shares
-	// 127.0.0.1. The cookie Start() sets on the editor page is the only
-	// credential a raw local caller lacks, so every non-page request must
-	// carry it once a token is armed.
-	if r.URL.Path != "/" && !h.hasConfigToken(r) {
-		writeConfigErr(w, http.StatusForbidden, errors.New("missing or invalid config token"))
-		return
-	}
-
 	switch r.URL.Path {
-	case "/":
-		if h.configToken != "" {
-			http.SetCookie(w, &http.Cookie{
-				Name:     configTokenCookie,
-				Value:    h.configToken,
-				Path:     "/",
-				HttpOnly: true, // the page never needs to read it; fetch replays it
-				SameSite: http.SameSiteStrictMode,
-			})
-		}
-		html, err := h.loadHTML()
-		if err != nil {
-			writeConfigErr(w, http.StatusInternalServerError, err)
-			return
-		}
-		html = applyPageTheme(html, h.savedDarkMode())
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		// no-store: the TUI launches this page on a fresh random port per
-		// run, and a browser that cached a previous build's HTML kept
-		// showing the old design ("config activated from the TUI doesn't
-		// get the updated design language"). The webserver's /settings mount
-		// already sets this; keep both surfaces consistent.
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(html)
 	case "/api/config":
 		h.handleConfig(w, r)
 	case "/api/models":
@@ -390,56 +326,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
-}
-
-func (h *Handler) loadHTML() ([]byte, error) {
-	if len(h.configHTML) > 0 {
-		return h.configHTML, nil
-	}
-	html, err := loadConfigHTML()
-	if err != nil {
-		return nil, err
-	}
-	h.configHTML = html
-	return html, nil
-}
-
-// htmlThemeTag is the exact opening tag the theme stamp replaces — the
-// editor document's own <html lang="en">. The page's boot script checks
-// for a pre-set data-theme before applying its fallback chain (stored
-// choice, then OS preference), so the stamped choice wins pre-paint.
-const htmlThemeTag = `<html lang="en">`
-
-// savedDarkMode resolves the persisted web.dark_mode choice off the
-// config file (nil = no explicit choice — follow the OS). Read per page
-// serve: the file is small, page loads are rare, and a toggle saved from
-// the chat UI lands here on the next reload with no cache to invalidate.
-// A malformed file degrades to nil — a broken config must not break the
-// editor the user would fix it with.
-func (h *Handler) savedDarkMode() *bool {
-	doc, err := readConfigDoc(h.ConfigPath)
-	if err != nil || doc.Web == nil {
-		return nil
-	}
-	return doc.Web.DarkMode
-}
-
-// applyPageTheme stamps the persisted theme onto the editor document's
-// <html> tag — the persistence half of "the theme follows the config
-// screen": the chat UI's button writes web.dark_mode, and this page (the
-// config screen) reads it server-side, so the two documents agree even
-// though they never share a stylesheet. A nil theme leaves the page
-// untouched; the boot script then follows the same-origin stored choice
-// and the OS preference, the same chain the chat page uses.
-func applyPageTheme(html []byte, dark *bool) []byte {
-	if dark == nil {
-		return html
-	}
-	t := "light"
-	if *dark {
-		t = "dark"
-	}
-	return bytes.Replace(html, []byte(htmlThemeTag), []byte(`<html lang="en" data-theme="`+t+`">`), 1)
 }
 
 func (h *Handler) handleConfig(w http.ResponseWriter, r *http.Request) {
@@ -799,17 +685,6 @@ func isLoopbackHost(rawHost string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// hasConfigToken reports whether the request carries the cookie matching the
-// armed token. With no token armed (a Handler built directly, e.g. in tests)
-// there is nothing to check, so it passes.
-func (h *Handler) hasConfigToken(r *http.Request) bool {
-	if h.configToken == "" {
-		return true
-	}
-	c, err := r.Cookie(configTokenCookie)
-	return err == nil && c.Value == h.configToken
-}
-
 func readConfigDoc(path string) (*ConfigDoc, error) {
 	doc := &ConfigDoc{}
 	data, err := os.ReadFile(path)
@@ -906,85 +781,6 @@ func writeConfigErr(w http.ResponseWriter, status int, err error) {
 
 // Start launches the config editor webserver and returns the listener address
 // plus a stop function. The caller owns the goroutine lifetime.
-func Start(ctx context.Context, configPath string) (string, func(), error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
-	page, err := loadConfigHTML()
-	if err != nil {
-		return "", nil, fmt.Errorf("read config html: %w", err)
-	}
-
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", nil, err
-	}
-	addr := ln.Addr().(*net.TCPAddr)
-	pageURL := fmt.Sprintf("http://127.0.0.1:%d/", addr.Port)
-
-	// Arm a per-run token: the editor page sets it as an HttpOnly cookie, and
-	// every /api/* request must replay it. Loopback binding alone would let
-	// any local process read/write the config (API keys included); the cookie
-	// is the one credential a raw local caller does not have.
-	token := make([]byte, 16)
-	if _, err := rand.Read(token); err != nil {
-		_ = ln.Close()
-		return "", nil, fmt.Errorf("config token: %w", err)
-	}
-
-	srv := &http.Server{
-		Handler:           &Handler{ConfigPath: configPath, configHTML: page, configToken: hex.EncodeToString(token)},
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-
-	errc := make(chan error, 1)
-	go func() { errc <- srv.Serve(ln) }()
-
-	stopped := make(chan struct{})
-	stop := func() {
-		_ = srv.Close()
-		<-stopped
-	}
-
-	go func() {
-		defer close(stopped)
-		select {
-		case err := <-errc:
-			if err != nil && !errors.Is(err, http.ErrServerClosed) {
-				fmt.Fprintf(os.Stderr, "config server error: %v\n", err)
-			}
-		case <-ctx.Done():
-			_ = srv.Shutdown(context.Background())
-		}
-	}()
-
-	return pageURL, stop, nil
-}
-
-func locateConfigHTML() (string, error) {
-	start, err := os.Getwd()
-	if err != nil {
-		return "", fmt.Errorf("get working directory: %w", err)
-	}
-	dir := start
-	for {
-		for _, rel := range []string{"config.html", filepath.Join("internal", "configserver", "config.html")} {
-			candidate := filepath.Join(dir, rel)
-			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-				return candidate, nil
-			}
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-	return "", fmt.Errorf("config.html not found from %s", start)
-}
-
-// OpenBrowser best-effort opens url in the default browser.
 func OpenBrowser(ctx context.Context, url string) {
 	if ctx == nil {
 		ctx = context.Background()

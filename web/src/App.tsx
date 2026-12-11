@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'preact/hooks';
+import { lazy, Suspense } from 'preact/compat';
 import { Menu } from 'lucide-preact';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/ChatArea';
@@ -26,6 +27,10 @@ import {
   SettingsPanel,
 } from './components/Overlays';
 import * as api from './api';
+
+// The full config editor is dynamically imported so the chat bundle stays
+// lean (the vendor chunk already runs past vite's 500 kB warning line).
+const SettingsEditor = lazy(() => import('./components/settings/SettingsEditor'));
 
 export interface Message {
   // 'system' rows are transcript markers (compaction cuts): reloaded
@@ -66,6 +71,7 @@ type Overlay =
   | { kind: 'skills' }
   | { kind: 'extensions' }
   | { kind: 'settings' }
+  | { kind: 'config-editor' }
   | { kind: 'personas' }
   | { kind: 'mail' }
   | { kind: 'mail-accounts' };
@@ -92,6 +98,11 @@ export default function App() {
   const [welcome, setWelcome] = useState(true);
   const [state, setState] = useState<api.StatePayload | null>(null);
   const [overlay, setOverlay] = useState<Overlay>({ kind: 'none' });
+  // Deep link: /settings (served by the webserver as the SPA shell) opens
+  // the full config editor over the chat on boot.
+  useEffect(() => {
+    if (location.pathname === '/settings') setOverlay({ kind: 'config-editor' });
+  }, []);
   // mailVersion is the mail surfaces' refresh token (chunk 8): the
   // accounts editor bumps it on save and the dashboard refetches the
   // personal status + mail rail behind the modal — the new account is
@@ -749,7 +760,7 @@ export default function App() {
         setOverlay({ kind: 'permission' });
         break;
       case 'config':
-        window.open('/settings', '_blank');
+        setOverlay({ kind: 'config-editor' });
         break;
       case 'sessions':
         // The sidebar already lists sessions; focus the filter input by
@@ -818,7 +829,7 @@ export default function App() {
     { id: 'mail', group: 'browse', verb: 'Read mail', description: 'Mailboxes · messages · read pane (read-only)', keywords: ['mail', 'inbox', 'email', 'maildir', 'unread'], run: () => setOverlay({ kind: 'mail' }) },
     { id: 'mail-accounts', group: 'browse', verb: 'Configure mail accounts', description: 'Add · edit · test IMAP servers and Maildirs', keywords: ['mail', 'account', 'imap', 'password', 'email', 'server', 'maildir'], run: () => setOverlay({ kind: 'mail-accounts' }) },
     { id: 'open-files', group: 'browse', verb: 'Browse files', description: 'Split-screen browser — preview, edit, save (2 MB cap)', keywords: ['file', 'browser', 'edit', 'explorer', 'save', 'folder'], run: () => setFilesOpen(true) },
-    { id: 'config', group: 'browse', verb: 'Open config editor', description: 'Opens /settings in a new tab', keywords: ['config', 'yaml'], run: () => window.open('/settings', '_blank') },
+    { id: 'config', group: 'browse', verb: 'Open config editor', description: 'Models · permissions · agents · MCP · personas — the whole config.yaml', keywords: ['config', 'yaml', 'settings', 'editor'], run: () => setOverlay({ kind: 'config-editor' }) },
   ], [compact, cycleMode, personas, activePersonaId, switchPersona]);
 
   return (
@@ -868,6 +879,7 @@ export default function App() {
           onDelete={deleteSession}
           persona={activePersona}
           onOpenPersonas={() => setOverlay({ kind: 'personas' })}
+          onOpenConfigEditor={() => setOverlay({ kind: 'config-editor' })}
           open={navOpen}
           onClose={closeNavNow}
           onMouseEnter={openNav}
@@ -1021,6 +1033,11 @@ export default function App() {
       )}
       {overlay.kind === 'settings' && (
         <SettingsPanel onClose={() => setOverlay({ kind: 'none' })} />
+      )}
+      {overlay.kind === 'config-editor' && (
+        <Suspense fallback={null}>
+          <SettingsEditor onClose={() => setOverlay({ kind: 'none' })} />
+        </Suspense>
       )}
       {overlay.kind === 'personas' && (
         <PersonaManager

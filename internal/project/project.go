@@ -124,14 +124,18 @@ func (p *Project) LoadConfig() error {
 }
 
 // ensureGlobalDirs creates the global a1 home directories. It is what makes
-// ~/.a1/{bin,skills,extensions,session,jobs,sessions/memory,personas} exist from the
-// very first startup.
+// ~/.a1/{skills,session,jobs,sessions/memory,personas} exist from the very
+// first startup.
+//
+// Deliberately absent: bin and extensions. Pre-creating them left permanently
+// empty directories for users who never download search tools or install a
+// Go extension; both writers create the directory on actual use instead
+// (toolmanager.DownloadTool MkdirAlls before extracting; the extension
+// discovery paths treat a missing dir as empty).
 func ensureGlobalDirs(global GlobalLayout) error {
 	dirs := []string{
 		global.Root(),
-		global.BinDir(),
 		global.SkillsDir(),
-		global.ExtensionsDir(),
 		global.SessionBase(),
 		global.JobsDir(),
 		global.MemoryDir(),

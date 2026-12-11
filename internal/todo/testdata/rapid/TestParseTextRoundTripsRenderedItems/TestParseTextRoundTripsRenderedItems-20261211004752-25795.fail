@@ -1,0 +1,25 @@
+# 2026/12/11 00:47:52.217050 [TestParseTextRoundTripsRenderedItems] [rapid] draw items: []todo.Item{}
+# 2026/12/11 00:47:52.217079 [TestParseTextRoundTripsRenderedItems] 
+# 	Error Trace:	/home/damien/Documents/Code/a1/internal/todo/prop_test.go:54
+# 	            				/home/damien/go/pkg/mod/pgregory.net/rapid@v1.3.0/engine.go:458
+# 	            				/home/damien/go/pkg/mod/pgregory.net/rapid@v1.3.0/engine.go:467
+# 	            				/home/damien/go/pkg/mod/pgregory.net/rapid@v1.3.0/engine.go:292
+# 	            				/home/damien/go/pkg/mod/pgregory.net/rapid@v1.3.0/engine.go:207
+# 	            				/home/damien/Documents/Code/a1/internal/todo/prop_test.go:47
+# 	            				/usr/lib/go/src/runtime/asm_amd64.s:1264
+# 	Error:      	Not equal: 
+# 	            	expected: []todo.Item{}
+# 	            	actual  : []todo.Item(nil)
+# 	            	
+# 	            	Diff:
+# 	            	--- Expected
+# 	            	+++ Actual
+# 	            	@@ -1,3 +1,2 @@
+# 	            	-([]todo.Item) {
+# 	            	-}
+# 	            	+([]todo.Item) <nil>
+# 	            	 
+# 	Test:       	TestParseTextRoundTripsRenderedItems
+# 
+v0.4.8#15162462589442696382
+0x434f5c15a2911

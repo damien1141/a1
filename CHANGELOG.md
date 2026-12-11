@@ -9,6 +9,27 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 
 ### Added
+- **Grouped settings editor in the web app.** The config editor moved from the
+  standalone `config.html` page into the preact web app: a full-screen editor
+  overlay (`#/group` deep links) with six sections — Overview (tool-usage
+  stats), Models (+ usage & spend), Agent behavior, Capabilities (incl. a
+  live MCP server manager), Personal (incl. a live persona manager), Surfaces
+  — per-group dirty indicators, validation that routes to the offending
+  section, and the same en/zh dictionaries (now complete: bridge, web-GUI,
+  MCP, and persona labels that the old page hardcoded in English are
+  translated). Save semantics are unchanged: one whole-document write with
+  dirty-section merge, `config.yaml.bak` backup, and mid-save edit guard.
+  The editor is code-split from the chat bundle and reachable from the
+  command palette ("Open config editor") and `GET /settings`.
+- **Claude-code-style MCP self-configuration.** `a1 mcp add` gained
+  `--transport/-t stdio|http|sse`, repeatable `--env/-e KEY=VALUE` and
+  `--header/-H 'Key: Value'`, and `--scope/-s user|project` (project writes
+  `<root>/.a1/mcp.json`); `a1 mcp remove` gained the same `--scope`. A URL
+  passed without `--transport` prints the claude-code-style warning. MCP
+  config strings now support `${VAR}` / `${VAR:-default}` env expansion at
+  session start; unset variables are named by `a1 mcp doctor`. `a1 mcp list`
+  shows the URL for http/sse servers. (claude-code `mcp add` +
+  `envExpansion.ts`.)
 - **`a1 doctor`.** New top-level command: deterministic, read-only
   diagnostics of the local install — config validity (via the real
   loader), provider endpoint reachability (bounded probes), extension
@@ -926,6 +947,40 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 
 ### Changed
+- **Tool surface: friction audit + polish.** All 22 registered tools audited
+  against the model-facing surface; seven frictions fixed: `bash` no longer
+  schema-requires a dummy `command` for ps/attach/kill (handler validates per
+  mode); `context` declares the journal write params (action/file/line/
+  outcome) and snapshot params (action/branch) it already forwarded but hid;
+  `code` declares its mode-dependent params (questions/state/files/task/
+  total/run/text) — judge/token/runtime/error/stack are now drivable from
+  the schema, not description-only; `diagnostics` definition/hover labeled
+  Go-only; legacy `browser` action gained an enum; `test` no longer reports
+  "No test failures detected" for unrecognized runners (vitest/jest/bun) —
+  it flags the format and echoes the raw output. Both prompt-ceiling tests
+  re-measured and raised with reasons recorded (floor 28.5%→30%, description
+  cap 14,000→14,200 bytes). Guard tests added: schema pins + testtool
+  format-detection.
+- **System prompt: thinking discipline.** The 5-Gate Loop is compressed
+  (gates are now a capped checklist, not an elaborate constitution) and a
+  "Thinking discipline" section channels deliberation: a budget tied to the
+  next action, per-gate sentence caps, a ratio-based escalation signal
+  ("deliberation growing while action isn't → reframe or act"), decide-once
+  semantics, and a no-mid-turn-narration rule (progress lives in TODO.md and
+  tool calls; visible text is results). Q&A-shaped gate residue (chart
+  transcription, math recomputation) is cut; the two-strike rule, evidence
+  sourcing, done-criteria audit, steelman, and triage survive in compressed
+  form. Test-pinned strings preserved; new
+  TestBuildIncludesThinkingDiscipline guards the block.
+- `~/.a1` stays clean: startup no longer pre-creates the `bin` and
+  `extensions` directories (both are created on actual use — tool download,
+  extension install — and discovery already treats a missing directory as
+  empty), and document rendering no longer creates an empty `fonts` cache
+  directory. Fresh installs keep a home directory with only what they use.
+- `a1 config` and the TUI `/config` command now start the web app on an
+  ephemeral loopback port and open its `/settings` editor, instead of the
+  retired standalone editor server. The webserver's `/settings` route serves
+  the SPA shell (boot deep-link opens the editor).
 - **Tool-surface QoL audit — description and parameter-text corrections**
   (doc/tool-audit.md). Audited every registered tool from the model's seat;
   fixed the descriptions and param texts that could produce a wrong call:
@@ -1246,6 +1301,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 
 ### Fixed
+- **Force-compact no longer races its own completion flag.** `StartForceCompact`
+  fired the done callback before the deferred flag clear, so observers of the
+  completion callback could still see the controller reporting "compacting".
+  The flag is now cleared before the callback fires.
+- **`truncate` can no longer split a UTF-8 rune.** Cutting MCP server/tool
+  output at a byte budget could land mid-rune and emit invalid UTF-8 into
+  logs and model-visible tool detail; the cut now backs off to a rune
+  boundary. (Shaken out by the new property-based test suite.)
+- **Session directory names fold control characters.** `ProjectDirName`
+  passed NUL and other control runes through into the `~/.a1/session/<name>`
+  directory component; they are now folded to `-` like path separators, so
+  every encoded name is a legal single path component on all platforms.
+  (Shaken out by the new property-based test suite.)
 - **`make test` works on hardened distros with a noexec `/tmp`.** When
   `/tmp` is mounted `noexec` (e.g. Artix with a tmpfs `/tmp`), `go test`
   builds each test binary under GOTMPDIR (default `/tmp`) and then cannot
@@ -2889,6 +2957,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 
 ### Removed
+- **`internal/configserver/config.html`** — the standalone editor page and
+  its per-run token-cookie gate are retired; the configserver Handler now
+  serves only the JSON API (`/api/config`, `/api/models`, `/api/stats`),
+  which the web app consumes.
 
 - Removed hash-based edit anchors (`@file path#TAG` and `LINE#HASH`) from `edit`, `read`, `grep`, `secret`, `stack`, `test`, and `vector_search`. The new `str_replace`-style `edit` tool uses `old_str` / `new_str` instead.
 

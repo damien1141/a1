@@ -28,7 +28,8 @@ var contextDescription = `Session and state management. Modes:
 - journal: write/read action history (pass action/file/line/outcome to
   write; omit to read).
 - batch: order files by dependency so edits land in dependency order.
-- snapshot: explicit git snapshot before a batch edit. Pass a label.
+- snapshot: explicit git snapshot before a batch edit (action: create|
+  rollback|list|delete; branch: name for rollback/delete).
 - config: validate ~/.a1/config.yaml and environment variables.`
 
 // ContextTool returns the context tool definition + handler. Dispatches
@@ -57,6 +58,29 @@ func ContextTool() tooldef.Tool {
 							"Maximum results to return (mode=fold). Example: 20 (default: %d). Ignored by other modes.",
 							contextDefaultLimit,
 						),
+					},
+					// Dispatch forwards raw input verbatim to the mode's
+					// sub-tool; these were declared there but invisible here,
+					// hiding journal writes and snapshot create/rollback.
+					"action": llm.Object{
+						"type": "string",
+						"description": "journal: record an entry (edit|read|run|bash|write|test|decision). snapshot: create|rollback|list|delete.",
+					},
+					"file": llm.Object{
+						"type": "string",
+						"description": "journal: file path of the recorded action.",
+					},
+					"line": llm.Object{
+						"type": "integer",
+						"description": "journal: line number of the recorded action (0 = n/a).",
+					},
+					"outcome": llm.Object{
+						"type": "string",
+						"description": "journal: outcome (success|error|skipped).",
+					},
+					"branch": llm.Object{
+						"type": "string",
+						"description": "snapshot: branch name for rollback or delete.",
 					},
 				},
 				Required: []string{},

@@ -73,7 +73,8 @@ func BrowserTool() tooldef.Tool {
 				Properties: llm.Object{
 					"action": llm.Object{
 						"type":        "string",
-						"description": "open|navigate|search|click|type|screenshot|content|close|profile|proxy",
+						"description": "See enum. Prefer the typed browser_navigate/browser_interact/browser_read tools for page work.",
+						"enum":        []string{"open", "navigate", "search", "click", "type", "screenshot", "content", "close", "profile", "proxy"},
 					},
 					"url": llm.Object{
 						"type":        "string",

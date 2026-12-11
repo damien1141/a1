@@ -102,13 +102,16 @@ interface CardProps {
   // configurator's endpoints sit behind the same gate); the locked card
   // keeps its config-editor link instead.
   onConfigure: () => void;
+  // onOpenConfig opens the full config editor in place (the locked card's
+  // link used to full-load /settings in a new tab).
+  onOpenConfig: () => void;
   // version is the dashboard's mail refetch trigger: saving accounts
   // bumps it, and the card refetches its rail + status without remount.
   version: number;
   class?: string; // grid placement from the dashboard
 }
 
-export function MailCard({ status, onOpenReader, onConfigure, version, class: cls }: CardProps) {
+export function MailCard({ status, onOpenReader, onConfigure, onOpenConfig, version, class: cls }: CardProps) {
   const [accounts, setAccounts] = useState<api.MailAccountInfo[]>([]);
   const [account, setAccount] = useState('');
   const [rail, setRail] = useState<api.Mailbox[] | null>(null);
@@ -168,7 +171,7 @@ export function MailCard({ status, onOpenReader, onConfigure, version, class: cl
           <button
             type="button"
             class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs border border-hairline bg-paper text-ink-light hover:text-seal hover:border-seal/40 transition-colors duration-fast"
-            onClick={() => window.open('/settings', '_blank')}
+            onClick={() => onOpenConfig()}
           >
             <SettingsIcon size={12} /> Open config
           </button>
@@ -191,7 +194,7 @@ export function MailCard({ status, onOpenReader, onConfigure, version, class: cl
             <button
               type="button"
               class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs border border-hairline bg-paper text-ink-light hover:text-seal hover:border-seal/40 transition-colors duration-fast"
-              onClick={() => window.open('/settings', '_blank')}
+              onClick={() => onOpenConfig()}
             >
               <SettingsIcon size={12} /> Open config
             </button>

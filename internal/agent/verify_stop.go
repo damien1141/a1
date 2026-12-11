@@ -213,7 +213,8 @@ func (engine *Engine) verifyStopCheck(nudges *int) string {
 		return ""
 	}
 	*nudges++
-	return verifyNudgeNote(paths, failing, *nudges, defaultVerifyNudgeBudget)
+	return verifyNudgeNote(paths, failing, *nudges, defaultVerifyNudgeBudget,
+		checkAdviceForPaths(engine.SessionCwd(), paths))
 }
 
 // failingRecords filters ledger state down to the currently-failing checks.
@@ -228,8 +229,10 @@ func failingRecords(state []evidence.Record) []evidence.Record {
 }
 
 // verifyNudgeNote renders the re-open note in the system-note voice the
-// other evidence gates use.
-func verifyNudgeNote(paths []string, failing []evidence.Record, used, budget int) string {
+// other evidence gates use. The check advice names the toolchain the
+// workspace actually declares (see checkAdviceForPaths) — never a blanket
+// Go recommendation.
+func verifyNudgeNote(paths []string, failing []evidence.Record, used, budget int, advice string) string {
 	var b strings.Builder
 	b.WriteString("System note: [verify] the turn cannot end yet — code was edited this turn and no check has passed since the edits (verification nudge ")
 	b.WriteString(strconv.Itoa(used))
@@ -242,7 +245,7 @@ func verifyNudgeNote(paths []string, failing []evidence.Record, used, budget int
 		b.WriteString(formatChecks(failing))
 		b.WriteString("\nFix these failures, then re-run the checks.")
 	} else {
-		b.WriteString("\nRun the relevant checks now (go build, go vet, go test ./..., or the project's suite), read any failure, repair the code, and summarize what passed.")
+		b.WriteString("\nRun the relevant checks now (" + advice + "), read any failure, repair the code, and summarize what passed.")
 	}
 	b.WriteString("\nIf verification is not possible, explain the concrete blocker instead of claiming the work is verified.")
 	return b.String()

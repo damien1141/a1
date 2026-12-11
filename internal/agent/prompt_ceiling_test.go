@@ -60,7 +60,16 @@ func TestFixedFloor_FitsIn32K_Negative(t *testing.T) {
 	//
 	// The 8,192 (exactly 25%) line is deliberately not the assertion: a test
 	// that fails on day one for being right teaches everyone to ignore it.
-	const ceiling = targetWindow * 285 / 1000
+	// RE-MEASURED 2026-12-11 (tool friction pass): 9,666 tok = 29.5%
+	// (system 3,006 + tools 6,660 across 24 schemas). The rise is the
+	// schema-friction fixes: context's journal/snapshot params and code's
+	// mode-dependent params (judge/token/runtime/error/stack) are now
+	// declarable — the dispatch forwards raw input verbatim, so declaring
+	// them is what makes those modes drivable from the schema instead of
+	// description-only. bash dropped its dummy-command requirement; the
+	// system-prompt rewrite in the same pass cut gate verbosity. Ceiling
+	// moves 28.5% -> 30% (user-approved: "as long as it's below 30%").
+	const ceiling = targetWindow * 300 / 1000
 	assert.Less(t, floor, ceiling,
 		"the fixed floor has grown past its measured budget: re-measure, then raise this only with a reason")
 }
@@ -99,9 +108,10 @@ func TestToolDescriptionsStayLean_Negative(t *testing.T) {
 	for _, tl := range list {
 		total += len(tl.Definition.Description)
 	}
-	// Measured at 12,599 bytes after trimming. 14,000 leaves room for a couple of
-	// new tools and fails on real prose creep.
-	const maxTotalDescBytes = 14000
+	// Measured at 12,599 bytes after trimming; 14,151 after the 2026-12-11
+	// friction pass (test/context/diagnostics descriptions grew by ~150 bytes
+	// of operational facts). User-approved: cap moves to 14,200.
+	const maxTotalDescBytes = 14200
 	if total > maxTotalDescBytes {
 		t.Errorf("tool descriptions total %d bytes (cap %d, measured baseline 12599) — "+
 			"trim prose, keep the operational facts; persuasion belongs in the system prompt",

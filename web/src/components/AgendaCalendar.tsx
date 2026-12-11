@@ -17,6 +17,7 @@ import * as api from '../api';
 
 interface Props {
   status: api.PersonalStatus | null;
+  onOpenConfig: () => void;
   class?: string; // grid placement (e.g. lg:col-span-3) from the dashboard
 }
 
@@ -41,7 +42,7 @@ function todayKey(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function AgendaCalendar({ status, class: cls }: Props) {
+export function AgendaCalendar({ status, onOpenConfig, class: cls }: Props) {
   const [month, setMonth] = useState(() => {
     const d = new Date();
     return { y: d.getFullYear(), m: d.getMonth() };
@@ -163,7 +164,7 @@ export function AgendaCalendar({ status, class: cls }: Props) {
           <button
             type="button"
             class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs border border-hairline bg-paper text-ink-light hover:text-seal hover:border-seal/40 transition-colors duration-fast"
-            onClick={() => window.open('/settings', '_blank')}
+            onClick={() => onOpenConfig()}
           >
             <SettingsIcon size={12} /> Open config
           </button>
@@ -178,7 +179,7 @@ export function AgendaCalendar({ status, class: cls }: Props) {
           <button
             type="button"
             class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm text-xs border border-hairline bg-paper text-ink-light hover:text-seal hover:border-seal/40 transition-colors duration-fast"
-            onClick={() => window.open('/settings', '_blank')}
+            onClick={() => onOpenConfig()}
           >
             <SettingsIcon size={12} /> Open config
           </button>

@@ -18,6 +18,8 @@ interface Props {
   // persona is the active profile; onOpenPersonas opens the manager.
   persona?: api.Persona | null;
   onOpenPersonas: () => void;
+  // onOpenConfigEditor opens the full config editor in place.
+  onOpenConfigEditor: () => void;
   // The session drawer (chunk 7): collapsed by default at EVERY viewport,
   // opened by the left-edge hover zone (or the hamburger below lg) and
   // closed by pick / X / Escape / pointer-leave. open drives the slide;
@@ -30,7 +32,7 @@ interface Props {
   onMouseLeave?: () => void;
 }
 
-export function Sidebar({ sessions, currentSession, pins, onSelect, onRefresh, onTogglePin, onDelete, persona, onOpenPersonas, open, onClose, onMouseEnter, onMouseLeave }: Props) {
+export function Sidebar({ sessions, currentSession, pins, onSelect, onRefresh, onTogglePin, onDelete, persona, onOpenPersonas, onOpenConfigEditor, open, onClose, onMouseEnter, onMouseLeave }: Props) {
   const [filter, setFilter] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   // confirmDelete holds the id of the row whose trash button was clicked;
@@ -108,11 +110,11 @@ export function Sidebar({ sessions, currentSession, pins, onSelect, onRefresh, o
         </div>
         <div class="flex items-center gap-0.5">
           <ThemeToggleButton />
-          {/* Config editor: opens /settings — the same editor `a1 config`
-              and the TUI's /config surface, mounted on this server. */}
+          {/* Config editor: opens in place — a full page load to /settings
+              flashed the whole app for nothing. */}
           <button
             class="p-1 rounded-sm text-ink-muted hover:text-seal hover:bg-seal-light active:scale-90 transition-all duration-fast"
-            onClick={() => window.open('/settings', '_blank')}
+            onClick={onOpenConfigEditor}
             title="Config editor"
             aria-label="Open config editor"
           >

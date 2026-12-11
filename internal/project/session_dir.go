@@ -20,8 +20,12 @@ func ProjectDirName(cwd string) string {
 	var b strings.Builder
 	b.Grow(len(s) + 4)
 	for _, r := range s {
-		switch r {
-		case '/', '\\', ':':
+		switch {
+		case r == '/' || r == '\\' || r == ':':
+			b.WriteByte('-')
+		case r < 0x20 || r == 0x7f:
+			// Control characters cannot live in a path component on any
+			// platform (NUL especially); fold them like separators.
 			b.WriteByte('-')
 		default:
 			b.WriteRune(r)

@@ -85,11 +85,29 @@ Or via CLI:
 
 ```sh
 a1 mcp add browsermcp -- npx @browsermcp/mcp@latest
+a1 mcp add -e API_KEY=xxx my-server -- npx my-mcp-server
+a1 mcp add -t http sentry https://mcp.sentry.dev/mcp
+a1 mcp add -t http -H "Authorization: Bearer …" corridor https://app.corridor.dev/api/mcp
+a1 mcp add -s project shared -- ./bin/my-mcp-server   # <root>/.a1/mcp.json
 a1 mcp list
 a1 mcp doctor
 ```
 
 **Restart a1** after config changes (Pool loads at startup).
+
+### Env references in config
+
+Config strings (command, args, url, headers, env values) may contain
+`${VAR}` and `${VAR:-default}`; they are expanded when a session starts,
+the same way Claude Code does it. A variable without a default that is unset
+is reported by `a1 mcp doctor` (`unset env vars: …`) instead of failing
+obscurely at spawn time.
+
+### Scopes
+
+- `user` (default) — `~/.a1/mcp.json`, this machine only.
+- `project` — `<root>/.a1/mcp.json`, checked in with the repo; project
+  entries override same-named user entries.
 
 ### Migrating from Claude Desktop config
 
@@ -127,11 +145,12 @@ a1 equivalent:
 ## CLI
 
 ```text
-a1 mcp list                         list configured servers
-a1 mcp add <name> -- <cmd> [args…]  write ~/.a1/mcp.json
-a1 mcp remove <name>                remove from user config
-a1 mcp call <server> <tool> [json]  call a tool directly
-a1 mcp doctor                       check config + connectivity
+a1 mcp list                                list configured servers
+a1 mcp add [-t stdio|http|sse] [-e KEY=VALUE] [-H 'Key: Value'] \
+          [-s user|project] <name> [-- <cmd> [args…]]   add/upsert a server
+a1 mcp remove [-s user|project] <name>     remove from a config scope
+a1 mcp call <server> <tool> [json]         call a tool directly
+a1 mcp doctor                              check config + connectivity
 ```
 
 Logs: `~/.a1/logs/mcp/<name>.log` (override with `A1_MCP_LOG_DIR`).

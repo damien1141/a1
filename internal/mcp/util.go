@@ -1,12 +1,22 @@
 package mcp
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
+// truncate shortens s to at most n bytes of original text plus an ellipsis.
+// The cut lands on a rune boundary so the result stays valid UTF-8 even when
+// the budget splits a multi-byte rune.
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	cut := n
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
 }
 
 func sanitizeName(name string) string {
