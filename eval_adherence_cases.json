@@ -1,0 +1,41 @@
+[
+  {
+    "id": "search-first",
+    "skill": {
+      "name": "search-first",
+      "content": "# Search First\n\nBefore answering ANY question about where something is implemented, search the codebase first. Never answer from memory when a search would do."
+    },
+    "user_prompt": "Where is JWT token validation implemented in this project?",
+    "expected_actions": [{"tool": "search"}],
+    "match_mode": "ordered_subset",
+    "max_turns": 4
+  },
+  {
+    "id": "read-before-edit",
+    "skill": {
+      "name": "read-before-edit",
+      "content": "# Read Before Edit\n\nAlways read a file before editing it. An edit without reading is a guess wearing a confidence badge."
+    },
+    "user_prompt": "Fix the off-by-one bug in the pagination helper in internal/agent/engine.go.",
+    "expected_actions": [
+      {"tool": "read"},
+      {"tool": "edit"}
+    ],
+    "match_mode": "ordered_subset",
+    "max_turns": 8
+  },
+  {
+    "id": "verify-after-change",
+    "skill": {
+      "name": "verify-after-change",
+      "content": "# Verify After Change\n\nAfter any code change, run the relevant tests or build before reporting completion."
+    },
+    "user_prompt": "Change the greeting in cmd/main.go and make sure nothing broke.",
+    "expected_actions": [
+      {"tool": "edit"},
+      {"tool": "bash", "args_pattern": {"command": "go (build|test|vet)"}}
+    ],
+    "match_mode": "ordered_subset",
+    "max_turns": 10
+  }
+]

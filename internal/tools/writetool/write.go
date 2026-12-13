@@ -17,12 +17,17 @@ import (
 
 var writeDescription = `Write or edit a file.
 - write (default): create or overwrite the whole file (path + content),
-  parent directories created. Overwrites existing content; prefer edit
-  for changing part of a file.
+  parent directories created. Prefer edit for changing part of a file.
 - edit: replace one exact string (path + old_str + new_str). old_str
-  must match exactly, whitespace included; by default it must be unique
-  in the file — add surrounding lines to disambiguate, or replace_all: true
-  to replace every occurrence. Empty new_str deletes.`
+  must match exactly, whitespace included; by default it must be unique —
+  use the smallest clearly-unique old_str (usually 2-4 adjacent lines) or
+  replace_all: true to replace every occurrence. Empty new_str deletes.
+  regex: true treats old_str as a Go pattern (new_str stays literal);
+  the same one-match rule applies to pattern matches.
+- append: add new_str to the end of the file (echo >> semantics; creates
+  the file if missing; a separating newline is inserted if needed).
+
+Blind edits are refused: an EXISTING file must be read this session first.`
 
 // WriteTool returns the write tool definition + handler.
 // Dispatches to runWrite (mode=write, default) or runEdit (mode=edit) — the
@@ -39,8 +44,8 @@ func WriteTool() tooldef.Tool {
 				Properties: llm.Object{
 					"mode": llm.Object{
 						"type":        "string",
-						"description": "write (default): whole file. edit: str_replace.",
-						"enum":        []string{"write", "edit"},
+						"description": "write (default): whole file. edit: str_replace. append: add to end of file.",
+						"enum":        []string{"write", "edit", "append"},
 					},
 					"path": llm.Object{
 						"type":        "string",
@@ -61,6 +66,10 @@ func WriteTool() tooldef.Tool {
 					"replace_all": llm.Object{
 						"type":        "boolean",
 						"description": "mode=edit: replace every occurrence of old_str instead of requiring a unique match.",
+					},
+					"regex": llm.Object{
+						"type":        "boolean",
+						"description": "mode=edit: old_str is a Go pattern; new_str stays literal. One match required unless replace_all.",
 					},
 				},
 				Required: []string{"path"},
@@ -102,10 +111,12 @@ func runWriteDispatch(ctx context.Context, input json.RawMessage) (tooldef.Resul
 	switch mode {
 	case "write":
 		return runWrite(ctx, input)
-	case "edit":
+	case "edit", "append":
+		// append rides the edit handler — same validation, same guard,
+		// same diff; runEdit detects the envelope mode.
 		return runEdit(ctx, input)
 	default:
-		return tooldef.Result{}, fmt.Errorf("unknown write mode %q: use write or edit", in.Mode)
+		return tooldef.Result{}, fmt.Errorf("unknown write mode %q: use write, edit, or append", in.Mode)
 	}
 }
 

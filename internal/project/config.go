@@ -698,6 +698,12 @@ type WebConfig struct {
 	// every other one (and the /settings config screen, which reads the
 	// file server-side): localStorage is per-browser and dies with it.
 	DarkMode *bool `yaml:"dark_mode,omitempty"`
+	// Palette is the web GUI's color palette choice, written by the
+	// palette picker via PUT /api/palette: "frosted" = the Dark Frosted
+	// glassmorphism palette; nil/absent/"classic" = the default warm
+	// paper/charcoal themes. Like DarkMode it exists so a choice made in
+	// one browser reaches every other one (and the /settings screen).
+	Palette *string `yaml:"palette,omitempty"`
 }
 
 // AutoNameSessionsResolved resolves the toggle, defaulting to on: smart
@@ -924,7 +930,7 @@ func parseConfigFile(path string) (*Config, error) {
 		cfg.UI = UIConfig{AutoExpandToolOutput: raw.UI.AutoExpandToolOutput}
 	}
 	if raw.Web != nil {
-		cfg.Web = WebConfig{AutoNameSessions: raw.Web.AutoNameSessions, DarkMode: raw.Web.DarkMode}
+		cfg.Web = WebConfig{AutoNameSessions: raw.Web.AutoNameSessions, DarkMode: raw.Web.DarkMode, Palette: raw.Web.Palette}
 	}
 	if raw.Matrix != nil {
 		cfg.Matrix = MatrixConfig{
@@ -1109,8 +1115,9 @@ type semanticSearchConfig struct {
 }
 
 type webConfig struct {
-	AutoNameSessions *bool `yaml:"auto_name_sessions"`
-	DarkMode         *bool `yaml:"dark_mode"`
+	AutoNameSessions *bool   `yaml:"auto_name_sessions"`
+	DarkMode         *bool   `yaml:"dark_mode"`
+	Palette          *string `yaml:"palette"`
 }
 
 // matrixYAML mirrors the matrix: block on the wire. Password keeps its
@@ -1700,6 +1707,25 @@ func SetWebDarkMode(global GlobalLayout, dark *bool) error {
 		}
 		web := getOrCreateMapping(root, "web")
 		setScalar(web, "dark_mode", *dark)
+	})
+}
+
+// SetWebPalette writes (or, for "", removes) the web palette choice.
+func SetWebPalette(global GlobalLayout, palette string) error {
+	return modifyConfigYAML(global, func(root *yaml.Node) {
+		if palette == "" {
+			web := findMapping(root, "web")
+			if web == nil {
+				return
+			}
+			removeKey(web, "palette")
+			if len(web.Content) == 0 {
+				removeKey(root, "web")
+			}
+			return
+		}
+		web := getOrCreateMapping(root, "web")
+		setScalar(web, "palette", palette)
 	})
 }
 

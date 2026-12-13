@@ -139,6 +139,11 @@ type StaticGate struct {
 	// matched neither list and that containment does not answer. Nil
 	// (the default) keeps checkBash exactly as it was.
 	riskClassifier BashRiskClassifier
+	// riskEscalator is the session-LLM classifier consulted when the
+	// decision model's confidence falls below jev.FloorEscalate. Nil
+	// (the default) keeps a below-floor verdict a miss: the policy
+	// default decides.
+	riskEscalator BashRiskClassifier
 
 	// casts holds the registered CastResolvers consulted by ResolveUnresolved.
 	// Each entry is a TCB transformation that lifts one unresolved source
@@ -745,6 +750,17 @@ func (g *StaticGate) checkBash(ctx context.Context, req Request) (Decision, stri
 			note = "sandboxed: writes confined to the workspace"
 		}
 		return Allow, note
+	}
+	// Semantic read-only classifier: the deterministic allow path for
+	// commands the regex lists don't know but that can only read — the third
+	// leg beside the deny list and the allow list. Conservative by
+	// construction (any doubt is not read-only), free (no I/O, no model
+	// call), and it never overrides a deny or a stated BashDefault=Deny.
+	// Runs after containment (which answers sandboxed commands with its own
+	// note) and before the risk classifier: a read-only command needs no
+	// JEV round trip.
+	if g.Policy.BashDefault != Deny && isReadOnlyBashCommand(cmd) {
+		return Allow, "read-only command (semantic classifier)"
 	}
 	// Ambiguity zone: no list matched and containment is not
 	// answering. The risk classifier is the second net for novel

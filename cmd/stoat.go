@@ -10,6 +10,7 @@ import (
 
 	cli "github.com/pulseaiclub/pli"
 
+	"github.com/damien1141/a1/internal/notify"
 	"github.com/damien1141/a1/internal/project"
 	"github.com/damien1141/a1/internal/stoat"
 	"github.com/damien1141/a1/internal/webserver"
@@ -104,6 +105,11 @@ func runStoat() error {
 	if err != nil {
 		return err
 	}
+
+	// Channel notification seam (Turnstone #9): producers (schedule
+	// wake-ups, job completions) reach this bridge through the process
+	// notifier; replies route back to the bridged session inherently.
+	notify.SetDefault(bridge)
 
 	errc := make(chan error, 1)
 	go func() { errc <- bridge.Run(ctx) }()

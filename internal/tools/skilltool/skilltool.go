@@ -130,7 +130,7 @@ Start here when a task looks like it might have a dedicated skill.`,
 		},
 		Run: func(ctx context.Context, input json.RawMessage) (tooldef.Result, error) {
 			var in struct {
-				Verbose bool `json:"verbose,omitempty"`
+				Verbose tooldef.FlexibleBool `json:"verbose,omitempty"`
 			}
 			_ = json.Unmarshal(input, &in)
 
@@ -153,7 +153,7 @@ Start here when a task looks like it might have a dedicated skill.`,
 					Summary: "0 skills",
 				}, nil
 			}
-			if in.Verbose {
+			if in.Verbose.Value() {
 				// The pre-split behaviour, kept reachable: some models
 				// plan better with the whole routed menu in front of
 				// them. Never the default.

@@ -27,7 +27,7 @@ func ForkChildGate(parent *StaticGate, mode Mode) *StaticGate {
 		riskClassifier: parent.riskClassifier,
 		trajectory:     forkTrajectory(parent.trajectory),
 	}
-	child.Policy.Mode = mode
+	child.Policy.Mode = AttenuateMode(parent.Policy.Mode, mode)
 	// A child branch never inherits the parent's session-wide overrides:
 	// the parent may be in allow-all for convenience, but a spawned branch
 	// must still answer to the algebra.
@@ -37,6 +37,27 @@ func ForkChildGate(parent *StaticGate, mode Mode) *StaticGate {
 		child.Policy.BashDefault = Allow
 	}
 	return child
+}
+
+// AttenuateMode clamps a child's requested mode to the parent's authority
+// (Turnstone #7: child grants ⊆ parent grants, monotonically). A
+// restrictive parent propagates: a readonly or headless-strict parent
+// spawns a readonly / headless-strict child no matter what role was
+// requested — the child surfaces what it could not do, and the decision
+// routes up to the root principal instead of being improvised ("a parent
+// inventing an approval it never held is the tricked-judge case wearing a
+// manager's badge"). A permissive parent (interactive / autopilot / yolo)
+// may spawn any role mode.
+//
+// Fully-autonomous runs (yolo) are the documented exception: authorization
+// is frozen at launch, so a yolo parent spawns what the role asks.
+func AttenuateMode(parent, requested Mode) Mode {
+	switch parent {
+	case ModeReadonly, ModeHeadlessStrict:
+		return parent
+	default:
+		return requested
+	}
 }
 
 // forkTrajectory copies the parent's trajectory state into a child-local one.

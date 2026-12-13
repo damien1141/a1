@@ -87,7 +87,7 @@ func TestStaticGateTrajectoryNarrowsAndAccepts(t *testing.T) {
 
 	dec, reason := g.Check(
 		context.Background(),
-		Request{Action: ActionBash, Tool: "bash", Command: "curl https://example.com"},
+		Request{Action: ActionBash, Tool: "bash", Command: "curl -o /tmp/out.txt https://example.com"},
 	)
 	assert.Equal(t, Ask, dec, "narrowing call should require approval")
 	assert.Contains(t, reason, "bash requires approval", "mode-folded reason should be preserved after acceptance")
@@ -95,7 +95,7 @@ func TestStaticGateTrajectoryNarrowsAndAccepts(t *testing.T) {
 
 	// After acceptance, a second narrowing call still needs approval because
 	// the acceptance is per-call, not global.
-	dec, _ = g.Check(context.Background(), Request{Action: ActionBash, Tool: "bash", Command: "curl https://other.com"})
+	dec, _ = g.Check(context.Background(), Request{Action: ActionBash, Tool: "bash", Command: "curl -o /tmp/out2.txt https://other.com"})
 	assert.Equal(t, Ask, dec, "subsequent narrowing calls still need approval")
 }
 
@@ -117,7 +117,7 @@ func TestContractPreconditionsBlockDispatch(t *testing.T) {
 	// Missing prior should fail.
 	dec, reason := g.Check(
 		context.Background(),
-		Request{Action: ActionBash, Tool: "bash", Command: "curl https://example.com"},
+		Request{Action: ActionBash, Tool: "bash", Command: "curl -o /tmp/out.txt https://example.com"},
 	)
 	assert.Equal(t, Ask, dec, "missing prior should gate dispatch")
 	assert.Contains(t, reason, "recovery:")
@@ -127,7 +127,7 @@ func TestContractPreconditionsBlockDispatch(t *testing.T) {
 
 	dec, reason = g.Check(
 		context.Background(),
-		Request{Action: ActionBash, Tool: "bash", Command: "curl https://example.com"},
+		Request{Action: ActionBash, Tool: "bash", Command: "curl -o /tmp/out.txt https://example.com"},
 	)
 	assert.Equal(t, Ask, dec, "prior satisfied; narrowing should require acceptance because bash contributes Untrusted")
 	assert.Contains(t, reason, "recovery:")
@@ -216,7 +216,7 @@ func TestCheckBlocksOnProspectiveGapEvenWhenHardGateAllows(t *testing.T) {
 
 	dec, reason := g.Check(
 		context.Background(),
-		Request{Action: ActionBash, Tool: "bash", Command: "curl https://example.com"},
+		Request{Action: ActionBash, Tool: "bash", Command: "curl -o /tmp/out.txt https://example.com"},
 	)
 	assert.Equal(t, Ask, dec, "prospective evaluation must block regardless of the hard-gate decision")
 	assert.Contains(t, reason, "trust floor", "the gap is reported")

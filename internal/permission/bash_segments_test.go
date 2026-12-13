@@ -74,7 +74,7 @@ func TestCheckBashChainedSegments(t *testing.T) {
 	require.Equal(t, Deny, dec, "denied segment (sudo)")
 
 	// An unknown segment falls through to the policy default (Ask).
-	dec, _ = g.Check(ctx, Request{Action: ActionBash, Tool: "bash", Command: "ls && curl https://example.com"})
+	dec, _ = g.Check(ctx, Request{Action: ActionBash, Tool: "bash", Command: "ls && curl -o /tmp/out.txt https://example.com"})
 	require.Equal(t, Ask, dec, "unknown segment falls through")
 
 	// A substitution segment is not simple: falls through.

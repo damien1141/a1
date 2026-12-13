@@ -93,7 +93,7 @@ type inputSchema struct {
 		Label       string `json:"label"`
 		Description string `json:"description"`
 	} `json:"options"`
-	MultiSelect bool `json:"multi_select"`
+	MultiSelect tooldef.FlexibleBool `json:"multi_select"`
 }
 
 const (
@@ -133,7 +133,7 @@ func run(ctx context.Context, input json.RawMessage) (tooldef.Result, error) {
 		return tooldef.Result{}, fmt.Errorf("ask_user is unavailable: no question handler attached to this session")
 	}
 
-	question := tooldef.Question{Header: header, Question: q, MultiSelect: in.MultiSelect}
+	question := tooldef.Question{Header: header, Question: q, MultiSelect: in.MultiSelect.Value()}
 	for _, o := range in.Options {
 		label := strings.TrimSpace(o.Label)
 		if label == "" {
@@ -167,7 +167,7 @@ func run(ctx context.Context, input json.RawMessage) (tooldef.Result, error) {
 	if len(res.Choices) > 1 {
 		body = strings.Join(res.Choices, ", ")
 	}
-	if in.MultiSelect && len(res.Choices) > 1 {
+	if in.MultiSelect.Value() && len(res.Choices) > 1 {
 		body = fmt.Sprintf("%s (selected %d)", strings.Join(res.Choices, ", "), len(res.Choices))
 	}
 	return tooldef.Result{Content: body}, nil

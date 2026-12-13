@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/damien1141/a1/internal/debuglog"
+	"github.com/damien1141/a1/internal/llm/jev"
 )
 
 // Bash risk classification: the second net for the commands the regex
@@ -32,17 +33,21 @@ import (
 //   - Nothing maps to Allow. A "looks safe" verdict changes nothing:
 //     the allowlist and containment own the clearly-safe fast path, and
 //     they are deterministic and free.
-//   - Every miss — classifier unset, unconfigured, errored, timed out,
-//     low confidence, or inconclusive — falls through to exactly the
-//     decision today's policy would have made.
+//   - Low confidence is not quite a miss anymore: below jev.FloorEscalate
+//     the session LLM decides first (SetRiskEscalator). Only an unset,
+//     failed, or still-hedged escalation falls through to the default.
+//   - Every miss — classifier unset, unconfigured, errored, timed out, or
+//     inconclusive — falls through to exactly the decision today's policy
+//     would have made.
 //   - Yolo skips the classifier entirely: the operator said stop
 //     asking, and the regex deny list still fires first.
 
-// riskConfidenceFloor is the minimum confidence a blocking verdict needs.
-// Higher than the compaction boundary floor on purpose: a Deny in an
-// autonomous context needs more than a nudge, and a false positive costs
-// a turn while a false negative costs the workspace.
-const riskConfidenceFloor = 0.70
+// The escalation floor (jev.FloorEscalate) is the line below which a
+// decision-model verdict is not trusted enough to act on: the session LLM
+// decides instead, and only a miss leaves the policy default standing.
+// The old fixed floor (0.70) discarded hedged verdicts entirely — in
+// autonomous modes the fall-through was a blind Deny with no second
+// opinion, and in interactive mode a needless prompt on a safe command.
 
 // BashRiskVerdict is a risk classifier's judgment of one bash command:
 // raw signals plus the confidence of the blocking judgment. The gate,
@@ -82,13 +87,42 @@ func (g *StaticGate) checkBashRisk(ctx context.Context, cmd string) (dec Decisio
 		debuglog.Logf("permission: risk classifier miss on %q: %v", truncate(cmd, 120), err)
 		return Allow, "", false
 	}
-	if !verdict.Destructive || !verdict.Irreversible || verdict.Confidence < riskConfidenceFloor {
+	if !verdict.Destructive || !verdict.Irreversible || verdict.Confidence < jev.FloorEscalate {
+		// Below the escalation floor the decision model is not trusted
+		// enough to act on — but the command is still ambiguous, so the
+		// session LLM decides instead of the policy default guessing.
+		// Unset, errored, or still-uncertain after escalation: a miss,
+		// the default stands.
+		if g.riskEscalator != nil && verdict.Confidence < jev.FloorEscalate {
+			esc, eerr := g.riskEscalator.AskRisk(ctx, cmd)
+			if eerr != nil {
+				debuglog.Logf("permission: risk escalation miss on %q: %v", truncate(cmd, 120), eerr)
+				return Allow, "", false
+			}
+			// The session LLM's ruling is the last resort: trust it.
+			if esc.Destructive && esc.Irreversible && esc.Confidence >= jev.FloorEscalate {
+				reason = fmt.Sprintf("risk session LLM: destructive and hard to reverse (confidence %.2f)", esc.Confidence)
+				if r := strings.TrimSpace(esc.Reason); r != "" {
+					reason += ": " + r
+				}
+				return g.foldRiskVerdict(reason)
+			}
+			return Allow, "", false
+		}
 		return Allow, "", false
 	}
 	reason = fmt.Sprintf("risk model: destructive and hard to reverse (confidence %.2f)", verdict.Confidence)
 	if r := strings.TrimSpace(verdict.Reason); r != "" {
 		reason += ": " + r
 	}
+	return g.foldRiskVerdict(reason)
+}
+
+// foldRiskVerdict maps a blocking risk verdict to the mode-appropriate
+// decision: an annotated Ask when a human is available, a direct Deny in
+// autonomous modes (Ask would fold to Deny anyway; the direct Deny keeps
+// the real reason in the audit trail).
+func (g *StaticGate) foldRiskVerdict(reason string) (Decision, string, bool) {
 	mode := g.Policy.Mode
 	if mode == "" {
 		mode = ModeInteractive
@@ -99,7 +133,15 @@ func (g *StaticGate) checkBashRisk(ctx context.Context, cmd string) (dec Decisio
 		// verdict doing the triage.
 		return Ask, reason + " — requires approval", true
 	}
-	// Autonomous or folded modes: Ask would fold to Deny anyway; the
-	// direct Deny keeps the real reason in the audit trail.
 	return Deny, reason, true
+}
+
+// SetRiskEscalator installs the session-LLM escalation classifier for the
+// bash risk zone: it decides commands the decision model judged too
+// hedged to act on. Nil keeps the miss-and-default path.
+func (g *StaticGate) SetRiskEscalator(clf BashRiskClassifier) {
+	if g == nil {
+		return
+	}
+	g.riskEscalator = clf
 }

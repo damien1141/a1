@@ -35,7 +35,8 @@ var multiEditDescription = `Apply several edits across several files atomically.
 
 All edits are validated first; if any fails, NOTHING is written. Use for refactors
 that must land together (a rename across call sites). Fields match edit: path,
-old_str, new_str, or start_line/end_line, or fuzzy. Applied in order; later edits
+old_str, new_str, start_line/end_line, fuzzy, regex, replace_all, or append.
+Applied in order; later edits
 to one file see earlier ones. Returns per-file diffs.
 
 Each edit is one of two shapes, never both:
@@ -148,6 +149,7 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 	// same file compose in order rather than each starting from the on-disk copy.
 	pending := make(map[string]string, len(in.Edits))
 	original := make(map[string]string, len(in.Edits))
+	lineEndings := make(map[string]string, len(in.Edits))
 	display := make(map[string]string, len(in.Edits))
 	applied := make([]bool, len(in.Edits))   // which edits actually changed their file
 	rels := make([]string, 0, len(in.Edits)) // each edit's path as the caller wrote it
@@ -186,6 +188,7 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 			text := util.NormalizeLF(string(content))
 			pending[abs] = text
 			original[abs] = text
+			lineEndings[abs] = dominantLineEnding(string(content))
 			display[abs] = tooldef.RelToCwd(ctx, abs)
 			order = append(order, abs)
 		}
@@ -214,7 +217,13 @@ func runMultiEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, e
 		if pending[abs] == original[abs] {
 			continue // an edit that resolved to no change
 		}
-		if err := os.WriteFile(abs, []byte(pending[abs]), 0o644); err != nil {
+		out := pending[abs]
+		if ending := lineEndings[abs]; ending != "" && ending != "\n" {
+			// restore the file's own line endings: matching ran on LF-normalised
+			// text, but the bytes written must keep what was there (sed fidelity).
+			out = strings.ReplaceAll(out, "\n", ending)
+		}
+		if err := os.WriteFile(abs, []byte(out), 0o644); err != nil {
 			sort.Strings(written)
 			return tooldef.Result{}, fmt.Errorf(
 				"wrote %s but failed on %s: %w — the earlier files are already changed, "+
@@ -286,9 +295,24 @@ func validateEditFields(label string, e editInput) error {
 			"%s: missing new_str for line range %d-%d — "+
 				"an empty new_str deletes the range; omit old_str for a delete, or supply the replacement",
 			label, e.StartLine, e.EndLine)
-	case rangeMode && e.ReplaceAll:
+	case rangeMode && e.ReplaceAll.Value():
 		return fmt.Errorf(
 			"%s: replace_all needs old_str to match on — it has no meaning with start_line/end_line", label)
+	case e.Append.Value():
+		// append takes only new_str — it matches nothing, so any matching
+		// field alongside it is a payload bug.
+		switch {
+		case hasOld || rangeMode:
+			return fmt.Errorf("%s: append takes only new_str — it does not match or replace anything", label)
+		case e.ReplaceAll.Value() || e.Regex.Value() || e.Fuzzy.Value():
+			return fmt.Errorf("%s: append takes only new_str — replace_all/regex/fuzzy have no meaning without a match", label)
+		case e.NewStr == "":
+			return fmt.Errorf("%s: append requires a non-empty new_str", label)
+		}
+	case e.Regex.Value() && rangeMode:
+		return fmt.Errorf("%s: regex and start_line/end_line are mutually exclusive — a pattern matches text, a range picks it by position", label)
+	case e.Regex.Value() && e.Fuzzy.Value():
+		return fmt.Errorf("%s: regex and fuzzy are mutually exclusive — a pattern already does the matching", label)
 	case !rangeMode && !hasOld:
 		return fmt.Errorf("%s: requires old_str, or start_line/end_line", label)
 	}

@@ -59,15 +59,23 @@ func (s *Server) themedPage() []byte {
 	if s.proj == nil || s.proj.Config() == nil {
 		return s.page
 	}
-	dark := s.proj.Config().Web.DarkMode
-	if dark == nil {
+	cfg := s.proj.Config().Web
+	if cfg.DarkMode == nil && cfg.Palette == nil {
 		return s.page
 	}
-	t := "light"
-	if *dark {
-		t = "dark"
+	tag := `<html lang="en"`
+	if cfg.DarkMode != nil {
+		t := "light"
+		if *cfg.DarkMode {
+			t = "dark"
+		}
+		tag += ` data-theme="` + t + `"`
 	}
-	return bytes.Replace(s.page, []byte(htmlThemeTag), []byte(`<html lang="en" data-theme="`+t+`">`), 1)
+	if cfg.Palette != nil && *cfg.Palette == "frosted" {
+		tag += ` data-palette="frosted"`
+	}
+	tag += ">"
+	return bytes.Replace(s.page, []byte(htmlThemeTag), []byte(tag), 1)
 }
 
 // handleListSessions renders the sidebar session list as an htmx fragment.

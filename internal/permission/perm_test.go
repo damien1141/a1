@@ -18,8 +18,8 @@ func TestSessionAllowGate_Toggle(t *testing.T) {
 	var bypass atomic.Bool
 	g := &SessionAllowGate{Inner: inner, Enabled: &bypass}
 
-	// Bypass off → inner gate decides. Interactive mode + curl → Ask.
-	dec, _ := g.Check(context.Background(), Request{Action: ActionBash, Command: "curl https://example.com"})
+	// Bypass off → inner gate decides. Interactive mode + curl writing a file → Ask.
+	dec, _ := g.Check(context.Background(), Request{Action: ActionBash, Command: "curl -o /tmp/out.txt https://example.com"})
 	assert.Equal(t, Ask, dec, "bypass off: inner gate decides")
 
 	// Bypass on → everything allowed, even denied commands.
@@ -105,7 +105,7 @@ func TestAutopilotDeniesAsk(t *testing.T) {
 	require.NoError(t, err)
 	dec, _ := g.Check(context.Background(), Request{Action: ActionBash, Command: "go test ./..."})
 	assert.Equal(t, Allow, dec, "go test allowlisted in autopilot")
-	dec, _ = g.Check(context.Background(), Request{Action: ActionBash, Command: "curl https://example.com"})
+	dec, _ = g.Check(context.Background(), Request{Action: ActionBash, Command: "curl -o /tmp/out.txt https://example.com"})
 	assert.Equal(t, Deny, dec, "curl folded to deny in autopilot")
 }
 

@@ -124,7 +124,9 @@ func TestCheckBashRisk_ClassifierMissesFallThrough(t *testing.T) {
 		wantDec Decision
 	}{
 		{"error", &fakeRiskClassifier{err: errors.New("provider down")}, Ask},
-		{"low confidence", &fakeRiskClassifier{verdict: BashRiskVerdict{Destructive: true, Irreversible: true, Confidence: 0.60}}, Ask},
+		// Below jev.FloorEscalate (0.60) with no escalator wired: a miss.
+		// At or above the floor the verdict acts — see risk_escalation_test.go.
+		{"low confidence", &fakeRiskClassifier{verdict: BashRiskVerdict{Destructive: true, Irreversible: true, Confidence: 0.55}}, Ask},
 		{"not destructive", &fakeRiskClassifier{verdict: BashRiskVerdict{Irreversible: true, Confidence: 0.95}}, Ask},
 		{"reversible", &fakeRiskClassifier{verdict: BashRiskVerdict{Destructive: true, Irreversible: false, Confidence: 0.95}}, Ask},
 	}

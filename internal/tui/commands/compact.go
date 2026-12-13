@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/damien1141/a1/internal/components/palette"
 	"github.com/damien1141/a1/internal/components/toast"
 	"github.com/damien1141/a1/internal/tui/controller"
 )
@@ -19,6 +20,11 @@ import (
 type CompactCommands struct {
 	Bus  *controller.Bus
 	Ctrl *controller.EngineController
+	// AutoCompact reports the current automatic-compaction state; the
+	// palette toggle reads it at run time. Nil (tests) means "enabled".
+	AutoCompact func() bool
+	// SetAutoCompact flips automatic compaction. Nil is a no-op.
+	SetAutoCompact func(bool)
 	// StreamActive reports whether a reply or command is running. /compact
 	// is refused while a stream is active because compaction mutates the
 	// session tree the engine is mid-turn building, which would race.
@@ -38,6 +44,41 @@ func (c *CompactCommands) Register(r *CommandRegistry) {
 		Run: func(_ Context, _ []string) error {
 			c.Run(context.Background())
 			return nil
+		},
+		Build: func(_ Context) palette.PaletteCommand {
+			return palette.PaletteCommand{
+				ID:       "compact-now",
+				Noun:     "session",
+				Verb:     "Compact context now",
+				Keywords: []string{"compact", "context"},
+				Run:      func() { c.Run(context.Background()) },
+			}
+		},
+	})
+	// The automatic-compaction toggle. The label is state-free on purpose:
+	// the palette list is rebuilt on extension reload, not on every open,
+	// so a baked-in "On/Off" would go stale. The toast names the new state.
+	r.Register(Command{
+		Name:        "autocompact",
+		Description: "Toggle automatic context compaction",
+		Build: func(_ Context) palette.PaletteCommand {
+			return palette.PaletteCommand{
+				ID:       "autocompact",
+				Noun:     "session",
+				Verb:     "Toggle automatic compaction",
+				Keywords: []string{"compact", "context", "auto", "automatic"},
+				Run: func() {
+					on := c.AutoCompact == nil || !c.AutoCompact()
+					if c.SetAutoCompact != nil {
+						c.SetAutoCompact(on)
+					}
+					state := "off"
+					if on {
+						state = "on"
+					}
+					publishToast(c.Bus, "Automatic compaction "+state, toast.ToastInfo, 3*time.Second)
+				},
+			}
 		},
 	})
 }

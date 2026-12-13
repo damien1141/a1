@@ -8,7 +8,386 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+- **Flaky bridge test hardened, not weakened.** TestBridgeReplyChunksLongAnswers
+  failed ~1-in-2 full-suite runs under parallel load: the done→finishTurn→
+  fetch→2×POST chain stretched past its 10s Eventually window on goroutine
+  starvation (raced out by elimination: per-test state isolation, mutexed
+  sent(), no seen-cursor race, 429 retries — no product bug found). The
+  window is now 30s with the assertion byte-identical (exactly two chunks,
+  byte-exact round trip), and failures are self-diagnosing: the bridge log
+  is captured and the send count is reported, so the next occurrence names
+  its cause instead of staying mysterious. Verified 5/5 in isolation and
+  green in the full suite.
+- **Crash-window resume integrity.** The engine persists an assistant
+  message before its tool results; a crash inside that window left dangling
+  tool calls in the session tree, and the resumed session sent history the
+  provider rejects (every tool_use needs its tool_result) — unresumable
+  until manual surgery. BuildContext now repairs the projection: a synthetic
+  result ("the harness was interrupted before this tool call completed…
+  re-run the tool if you still need it") is emitted right after the dangling
+  assistant — the only wire-safe position. The append-only tree is never
+  mutated; every build emits exactly one synthetic per dangling call.
+  Credited to Crush's first-class interrupted-tool-call state and
+  Turnstone's ledger trichotomy (an unfinished dispatch is "unknown", never
+  silently absent).
+
+### Fixed
+- **Compaction preserveData carry-forward.** `compact.go` collected the
+  previous round's `PreserveData` into the preparation but nothing
+  consumed it — the new `CompactionEntry` silently dropped it. Both
+  success returns (main + jev-mode) now carry it forward: whatever a
+  producer wrote in an earlier round survives every subsequent round.
+  The collection side was already wired; the consumer side was missing.
+  2 tests (carry-forward + absent-stays-nil).
+- **Last bridge flake hardened.** `TestBridgeTypingFollowsTurns` — the
+  EndTyping window was still 5s while its ReplyChunks sibling had been
+  widened to 30s: same load-starvation family. Widened to 30s +
+  captured bridge logs dumped inline on failure (self-diagnosing,
+  same pattern). The suite now has zero known-flaky tests.
+
 ### Added
+- **Dark Frosted web palette (user request).** A new web UI theme — the
+  "Awesthetic Pro - Dark Frosted" palette (#0F0F11 frosted ground,
+  #8AB4F8 accent blue, gold/teal/mauve bridges) rendered as futuristic
+  glassmorphism: translucent panels with backdrop blur, rounded
+  rectangles as the default shape language, and two tasteful circles (an
+  ambient top-right orb + circular personas). It is a SECOND dimension
+  from light/dark: `web.palette: frosted` in config.yaml (PUT
+  /api/palette), stamped onto the served document's <html> tag
+  (`data-palette`) so the first paint is right in every browser — same
+  rulings as the theme button (config = source of truth, localStorage =
+  cache, cross-tab sync, CSRF-guarded write). The classic themes stay as
+  options (sidebar snowflake toggle + Settings picker; "classic" clears
+  the key). The drift tests earned their keep on day one: schema.json
+  and the OpenAPI spec both regenerated for the new field/route.
+  4 Go tests + live stamp verification.
+- **Per-directory persona memory.** Switching (or creating) a persona in
+  a working directory now records it (`~/.a1/personas/dir-active.json`,
+  beside the registry); loading into that directory brings the persona
+  back — `GET /api/personas/active` and the fresh-engine adoption path
+  resolve per-directory record first, global registry second, default
+  last. The girlfriend stays in her directory, the workhorse in his.
+  Precedence is per-directory > global > default; a record naming a
+  deleted persona falls back to global; a corrupt record falls back to
+  empty rather than breaking switching. The config's dead
+  `personas.active` field is superseded by this (it was parsed but never
+  written or applied). 5 test suites incl. the full handler loop.
+- **Session memory ledger (Crush #3, the big bet).** `internal/ledger`
+  ports Crush's ledger mechanism: a second record of a session — what
+  happened, what was decided, which entries were retired — so compaction
+  can render a checkpoint from it instead of asking a model to rewrite
+  the past each time. Policy: append-only Entries (observation /
+  reflection / drop kinds; drop = supersedes-without-deletes, or a
+  coverage marker when it retires nothing), Relevance tiers (decisions
+  claim the render budget first and are shed oldest-first with the newest
+  kept whatever it costs), Select/Render with entry ids on every line
+  (evidence-followable memory), Unobserved honesty checks, transitive
+  Drop retirement. Service over a1's sqlite vault: store-assigned Seq
+  (the ledger's single clock cannot fork), session isolation, Decay with
+  checkpoint-tagged retirement + UndoDecay. 11 tests. Remaining
+  integration: observer distillation + compaction render wiring + real
+  CoversThrough watermark.
+- **Eval suite hygiene (Turnstone #12).** `internal/eval` gains the three
+  hygiene mechanisms: `ValidateCase` (bad specs — invalid regexes, toolless
+  forbidden entries, empty variants — halt the sweep at startup; wired
+  into `a1 eval adherence --cases`), `ForbiddenActions` (any match fails
+  the run with score 0, whatever else it did — "must NOT call X"), and
+  `ExpectedContent` (case-insensitive regexes the final answer must
+  match; the score scales by the fraction found). `PromptVariants`
+  cycle phrasings across runs for robustness sampling, with per-run
+  provenance recorded in the report. `CaseRunner` now returns a
+  `RunResult` (tool log + final content). The demo exercises all of it:
+  a case with a forbidden `rm -rf`, a build-passed content check, and
+  two prompt variants sampled. 4 new test suites.
+- **Channel notification seam (Turnstone #9).** `internal/notify` — the
+  notification→reply loop's a1 shape: a `Notifier` interface + process
+  default registry (a1's topology is one channel per process, so the
+  singleton is faithful, not lazy). Each bridge (stoat/discord/matrix)
+  gains `SendNotification` — pushes content to the channel tied to the
+  bridge's session; replies route back inherently (single-session
+  bridges: the persisted session IS the tie; matrix sends as a bot
+  notice). All three channel commands register their bridge on startup.
+  Best-effort by design (`notify.Notify`: no channel, no failure).
+  REMAINING: producer wiring — schedule wake-ups (serve.go:128 wake
+  callback) calling notify.Notify, pending a topology check (whether the
+  scheduler shares a process with the channel bridge; cross-process
+  would need a loopback hop).
+- **Two-arm lift harness (Turnstone #4, arms).** `internal/eval/arms.go`
+  completes the skill-adherence eval: each case runs N times WITH the
+  skill (treatment) and N WITHOUT (control); lift = treatment_rate −
+  control_rate, scored by the deterministic tool-log scorer. Ships
+  `CaseRunner` + `ScriptedRunner` (hermetic verification — no model
+  endpoint, no tokens) and `a1 eval adherence` (`--demo` runs three
+  built-in seed cases through the full machinery; `--cases` validates
+  case files). `eval_adherence_cases.json` seeds the corpus (search-first,
+  read-before-edit, verify-after-change — real a1 tool names). The
+  injection seam is identified for the engine-runner follow-up: the
+  engine's PendingSkills option → pendingSkillsInstruction → Loop event
+  capture. Engine runner (real model) documented as remaining M.
+- **Consistency linter (Turnstone #5).** `internal/lint` + `a1 lint`
+  port Turnstone's lint_hypothesis mechanism: residue regexes (things
+  fixed in prior rounds must never reappear) + role-window scans, over
+  the repo's markdown audit surface. The residue table is seeded with
+  a1's real fix history — the ␐/␡ DEL-glyph mixup, the U+2410-as-DELETE
+  misclaim, the `0x2400 + c` byte-overflow formula — with a table-level
+  exemption for documented benign references (the AUDIT-CRUSH correction
+  note that quotes the wrong glyph on purpose). Role scans pin real
+  permission-domain boundaries: JEV only tightens (config overrides are
+  exempt — tuned after the first run false-flagged them), the
+  read-only classifier detects but never authorizes. `--check` exits
+  non-zero; wired as `make lint-docs` into the `check:` gate (named to
+  avoid colliding with the existing golangci-lint `lint:` target).
+  Repo's own docs pass: 7 files, 0 violations. 4 test suites.
+- **Skill-adherence scorer (Turnstone #4, scorer).** `internal/eval/adherence.go`
+  ports Turnstone's deterministic tool-log scorer — no judge, no LLM:
+  match modes exact / ordered_subset / subset (one-to-one) /
+  contains_any, `args` partial-key matching with stringified comparison,
+  `args_pattern` regex-per-arg-key (re.search semantics, missing key →
+  "", invalid regex fails closed), unparseable-args `_raw` fallback
+  (name-only matching). `SkillAdherenceCase` carries the case format
+  (inline skill, prompt, expectations, mode, max_turns) and
+  `Rate`/`Lift` carry the two-arm formula. This is the missing "did the
+  model FOLLOW the skill?" eval — the companion Mirror scorer keeps its
+  harness-health role. 4 test suites incl. a ported Turnstone case
+  (search-first) with a treatment/control lift. Arms + skill injection
+  (running cases against a1's 42 skills) are the M follow-up.
+- **Authority attenuation on spawn (Turnstone #7).** `permission.AttenuateMode`
+  + a clamp in `ForkChildGate`: a child's requested role mode is now
+  clamped to the parent's authority — a restrictive parent (readonly /
+  headless-strict) propagates no matter what role was requested, so a
+  worker spawned under a readonly session can no longer write files the
+  parent couldn't ("a parent inventing an approval it never held is the
+  tricked-judge case wearing a manager's badge"). The deny and
+  sensitive-path lists were already inherited by the fork's Policy copy;
+  the mode was the last laundering edge. Registry INV-G5's mechanism
+  updated and its property test extended with the fork edge; fully
+  autonomous (yolo) runs remain the documented exception — authorization
+  frozen at launch.
+- **Bounded parallel executor + approval integration (Turnstone #3).**
+  Concurrent read-only batches (`runConcurrent`) are now bounded: a
+  semaphore caps concurrent tool execution at 8 (Turnstone's
+  ThreadPoolExecutor shape, tuned for a1's I/O-bound read-only calls).
+  The batch-atomic approval machinery from #2 is now LIVE: a concurrent
+  batch opens one approval cycle; the first call that needs approval
+  prompts ONCE with every batch member listed (dispatch-time commands,
+  hook-rewrite divergence documented; deny always wins), and the verdict
+  applies to the whole cycle. The batch operation is swept at batch end:
+  a cycle nobody asked about closes as Deny (undecided = unapproved,
+  matching the Ask≡Deny headless fold); decided cycles are untouched.
+  Sequential batches and headless runs (no prompter) keep the per-call
+  path unchanged. 4 new tests + existing concurrency tests preserved.
+- **Batch-atomic approval gate (Turnstone #2).** `internal/approval/`
+  ports Turnstone's ApprovalCycle shape: a parallel batch of gated calls
+  is ONE approval unit with a stable `cycle_id`; decisions target exactly
+  one cycle or one member `call_id`; selector-less resolution picks the
+  OLDEST cycle containing a call (legacy-client rule); workstream
+  stop/close performs a denial sweep over all cycles under the cancelled
+  operation; a force-cancel successor registers under a FRESH operation
+  witness so a predecessor's late sweep cannot deny it; verdicts
+  arriving after close are persisted as `superseded`, never silently
+  dropped. Tested with pinned semantics + a randomized property test
+  (60 random operation/cycle/decision/sweep interleavings) + a
+  concurrency hammer under `-race`. Executor integration (coalescing
+  runConcurrent's per-call Ask prompts into one cycle prompt) is the
+  documented follow-up landing with #3 (bounded executor).
+- **Governance invariant registry (Turnstone #1).** `internal/governance/`
+  catalogs the five mechanically checkable claims a1's mechanisms must
+  uphold (Turnstone's HYPOTHESIS.md checklist, adapted): replay
+  determinism (enforced; property test pending an engine harness),
+  gate-never-loosens, gate purity, crash-resume trichotomy, and authority
+  attenuation — four of the five now have randomized property tests
+  (200-iteration collisions, fresh-gate determinism, 30 random crash
+  histories, 100 mode×request attenuations). The registry is the audit
+  surface: every invariant names its enforcing mechanism, its test, and
+  an honest Status — an invariant with no test is a claim, not a
+  guarantee. Two findings surfaced while writing the tests: the
+  readonly fold covers file mutations and Ask (bash writes are guarded
+  by the deny list + classifier, by design for headless sub-agents), and
+  deny survives every mode including yolo — both now pinned by property.
+- **Agent-configurable LSP servers (the "magical" layer).** `lsp_configure`
+  lets the agent register a language server at runtime — work in a
+  TypeScript repo, notice no server claims `.ts`, install one, register it,
+  and IDE features come alive for the session. `Manager.RegisterServer`
+  replaces same-name configs in place (re-registering is how the agent
+  fixes a server) and surgically clears failure/backoff state while never
+  killing running clients. The tool is non-readable, so the gate runs its
+  full flow (Ask in default mode) — registering a server means executing a
+  command, and that deserves a prompt. Registration is session-only;
+  persisting to config.yaml (`lsp.servers`) is the documented follow-up.
+  Proven: a manager with an empty server list gains full gopls
+  functionality after one RegisterServer call.
+- **Diff-rendered bash output (Crush #11).** Tool results that carry a
+  unified diff — `git diff`, `git show`, patch output from bash — now
+  render line-styled in the TUI instead of a flat dim dump: added lines
+  mint, removed red, hunk headers teal, file headers bold
+  (`util/diffdetect` marker scan, memoized per block). Red-team finding
+  during the port: a1 already diff-rendered edit/write results via
+  DiffBlock (CC-style card with line numbers) — the real gap was
+  bash-routed diffs, which this fills. Interactive diff review stays in
+  the editor's diffpane overlay.
+- **Config JSON Schema (Crush #10).** `schema.json` at the repo root —
+  a JSON Schema for config.yaml, reflected from the decoder's own yaml
+  struct tags (`internal/project/schema_gen.go`), so the published
+  schema cannot drift from what the code actually accepts. `a1 gen-schema`
+  (make target `gen-schema`) regenerates it; a drift test fails when
+  config struct fields change without a regen. Wire your editor to it
+  for completion + validation while hand-editing config.yaml, e.g.
+  VSCode + YAML extension: `"yaml.schemas": {"/path/to/a1/schema.json":
+  "~/.a1/config.yaml"}`. Deliberately permissive where the format is
+  free-form; nothing is required (every key is optional by design).
+- **LSP stack (Crush #1).** Code intelligence for Go files: a lazy
+  per-file-type language-server manager (`internal/lsp/`, Crush's
+  architecture on charmbracelet/x/powernap MIT + jsonrpc2) with
+  retry/backoff for unavailable servers, root-marker discovery, and a
+  client wrapper (didOpen/didChange sync with wire versions, cached
+  publishDiagnostics with generation tracking, graceful shutdown).
+  Four new agent tools — `lsp_definition`, `lsp_references`,
+  `lsp_hover`, `lsp_diagnostics` — ride the tool-call context like
+  cwd/permission-mode do, and degrade gracefully (no manager →
+  explanatory result, never a panic). **Post-edit diagnostics
+  (Crush's apply.go):** after edit/multi_edit/write succeed, the
+  language server is synced with the new content and its diagnostics
+  are appended to the tool result — compile errors surface in the same
+  round the edit landed. **`lsp_rename`** proposes symbol renames
+  across the workspace (gopls's DocumentChanges union handled, plus
+  the legacy Changes map); it never writes files — the model applies
+  through edit/multi_edit so every change stays gated and
+  transcript-visible. **`lsp_call_hierarchy`** shows who calls a
+  function (incoming) or what it calls (outgoing), one level per call —
+  recurse by issuing another call on a returned symbol. v1 server list:
+  gopls for Go when the binary is found (PATH or ~/go/bin);
+  config-file server definitions and engine-lifecycle Close wiring
+  (stdin-EOF reaping covers process exit) are documented follow-ups.
+  Proven end-to-end: tests spawn real gopls and verify definition
+  lookup, the clean→broken diagnostic transition, a two-site rename
+  proposal, and both call-hierarchy directions.
+- **Hook engine (Crush #2).** User-defined shell commands fire on 13 hook
+  events (PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest/
+  Result, SessionStart/End, TurnStart/End, StopFailure, Interrupt,
+  Pre/PostCompact) with Claude Code-compatible stdin/stdout: the payload
+  fields, the decision envelope (decision/halt/reason/context/
+  updated_input/updated_output/continue/stopReason/hookSpecificOutput),
+  and the exit codes (2 = block, 49 = halt, JSON-on-stdout wins) all
+  match, so CC hook scripts keep working. Config: ~/.a1/hooks.yaml
+  (event → matcher/command/timeout), hot-reloaded per event. Wired into
+  the executor: PreToolUse fires before the extension pipeline (a hook
+  rewrite is what the gate sees; deny/halt beat everything downstream),
+  PostToolUse/Failure can rewrite output, add context, or halt. Matchers
+  are regexes over tool names; duplicate commands dedupe; timeouts
+  abandon rather than block; bad configs disable themselves per read
+  without spamming the log. 25 tests (19 package + 6 wiring). Lifecycle
+  events (session/turn/compact/permission) are defined and wire-ready.
+- **Control-char escaping for tool output (TUI).** Raw tool bodies — bash
+  output in particular — can carry ESC/CR/NUL/DEL that would repaint the
+  screen, hide lines, or swallow glyphs in the terminal. ToolBlock now
+  renders through `util.EscapeControlChars` (Crush's ansiext, ported in
+  shape): C0 controls become Unicode Control Pictures (␀–␟), DEL becomes
+  ␡, tabs become four spaces (the composer's desync rule), newlines are
+  kept. Display-only and memoized per block; copy and stored text stay
+  raw. The web UI needs no equivalent — React HTML-escapes, so control
+  chars can't inject behavior into the DOM. 4 test suites incl. a 1MB
+  fast-path check. (AUDIT-CRUSH #8.)
+- **Compaction offloaded region.** When a compaction drops a region of the
+  conversation from the model's context, the region's FULL text is now
+  rendered to a markdown file next to the session files, and the summary
+  carries a pointer to it — "if you need an exact quote or detail from
+  before this compaction, read that file instead of guessing." Covers both
+  JEV and summarizer modes and the mid-turn cut prefix; fail-open (a write
+  error leaves the compaction intact, minus the pointer). Ported in spirit
+  from Crush's `<compaction_info>` transcript_path discipline (AUDIT-CRUSH
+  #4). The other #4 items were checked against a1 and found already present
+  (summarization output budget + input cap, provider-usage trigger,
+  persisted cut point) or deliberately deferred (max-output pre-pay — a1's
+  valve already ≈ typical provider output; measured overhead — the valve
+  backstops the growth gate's estimate).
+- **Architecture policy engine (`a1 archpolicy`).** Machine-enforced module
+  boundaries over the Go import graph: `architecture-policy.yaml` declares
+  module families with `requires` lists; `a1 archpolicy check` fails on
+  requires breaches and module cycles not covered by
+  `architecture-baseline.json` (fingerprinted frozen debt — the baseline
+  system + `--changed` mode ported in shape from ZCode's
+  `scripts/architecture/`). `adopt` freezes accepted debt with a note;
+  `context <path>` answers "what module owns this, and what may depend on
+  it?". Wired into `make check`. Initial policy: 9 modules (the spine),
+  160 packages; the one deliberate exception — util/image → llm and the
+  llm↔util cycle — is frozen in the baseline as debt to fix. The checker
+  is meta-tested (7 suites) and the repo-green smoke test pins adoption.
+- **Micro-compact tier.** A zero-cost pre-emptive stage under full
+  compaction: when the model-facing context nears the full tier's safety
+  valve (threshold = min(0.9×valve, valve−2K)), stale tool results — older
+  than the 5 most recent, estimated ≥512 tokens — are tombstoned in the
+  projection ("[tool result cleared by micro-compaction — re-run the tool
+  if you still need it]"), no model call involved. The session tree is
+  untouched: the UI scrollback, the transcript, and the summarizer all keep
+  the full history. Read-before-edit guard integration: a cleared read
+  re-triggers the guard with a dedicated "cleared by micro-compaction"
+  refusal shape, elision skips cleared entries, and authored anchors are
+  unaffected. Ported from ZCode's microcompact.ts; a1 variant: size-based
+  filtering instead of tool-name filtering, token-pressure trigger only.
+- **Flexible boolean coercion in tool arguments.** Boolean tool-input fields
+  (edit/multi_edit fuzzy/replace_all/regex/append, ask_user multi_select,
+  search count, skill verbose) now accept "true"/"1"/"yes"/"on" strings and
+  1/0 numerics — robustness for weaker models (ZCode's semanticBoolean).
+  Anything else stays a bad-args error; JSON Schema declarations remain
+  strict.
+- **Ctrl+K palette: compaction controls.** Two new session entries:
+  "Toggle automatic compaction" — gates every automatic compaction path
+  (the post-turn scheduled compaction and the overflow-recovery compaction;
+  manual /compact is never gated) — and "Compact context now", the manual
+  hatch. With auto off, an overflow surfaces the original error with the
+  manual path named instead of silently rewriting history. The toggle label
+  is state-free on purpose (the palette list rebuilds on extension reload,
+  not on every open); the toast reports the new state.
+- **Compaction failure breaker.** Three consecutive compaction failures
+  (summarizer provider down, persistent overflow) stop the automatic paths
+  instead of burning tokens silently against the same wall; the trip is
+  named in the debug log, any success resets the counter, and a manual
+  /compact bypasses the breaker — it is the human override. (claude-code
+  autoCompact.ts consecutiveFailures >= 3, re-derived for a1's paths.)
+- **JEV confidence floor with session-LLM escalation.** A bash-risk
+  verdict below `jev.FloorEscalate` (0.60, new constant in the floor
+  registry) escalates to the session model — a one-shot strict-JSON
+  classification over the engine's client — instead of being discarded;
+  the reason names who decided ("risk session LLM"). An unset, failed,
+  or still-hedged escalation falls through to the policy default. The old
+  fixed floor (0.70) discarded hedged verdicts entirely — in autonomous
+  modes that was a blind Deny with no second opinion. The escalator is
+  re-armed on every gate rebuild (mode switch) and reads the session
+  client at call time (SetModel-safe).
+- **Semantic read-only bash classifier.** A deterministic allow path beside
+  the deny list and the regex allowlist: commands that match neither but
+  can only read — grep/find/du/stat, unlisted git read subcommands,
+  bundles of them through pipes and `&&`, curl GETs, timeout/command/env
+  wrappers — are allowed without a prompt and without a JEV round trip.
+  Conservative by construction (any doubt is not read-only): per-command
+  flag analysis for the write-capable programs (sed -i, find -exec/-delete,
+  sort -o, curl -o/-d, dmesg -c, journalctl --flush, ip add/del, systemctl
+  start/stop, git branch -D / config --add / remote add…), a stricter
+  substitution scan than the allowlist's (it misses $() inside double
+  quotes), and strict /dev/null redirect checking. The deny list, a stated
+  BashDefault=Deny, and sandbox containment all still win. Ported from
+  claude-code's BashTool readOnlyValidation concept, re-derived for a1's
+  gate flow.
+- **Read-before-edit guard.** A `write`/`multi_edit` call targeting an
+  existing file is refused unless the session has provably seen that file's
+  current content: a `read` whose message still rides in the live context,
+  or content the session authored with a successful write/edit. Refusals
+  come in three shapes — never read / read compacted away / changed since
+  the read — each naming the offending files and the fix, and feeding the
+  loop guard. Ported from claude-code's FileEditTool invariant; rides the
+  same compaction-aware read cache as read elision, covers in-script
+  (`script` RPC) mutations, and re-anchors after every successful mutation
+  so write→edit sequences are not interrupted. The `write` description
+  gained the guard note plus smallest-unique-`old_str` coaching.
+- **Regex and append modes on the edit tool.** `edit` (and `multi_edit`)
+  now take `regex: true` — old_str is a Go pattern, new_str stays literal,
+  the same one-match-unless-replace_all discipline applies, with
+  match-location reports on ambiguity. `write` gains `mode: append` —
+  echo >> semantics under the guard and the diff: a separating newline is
+  inserted when the file doesn't end with one, missing files are created,
+  and appending to an existing file still requires a prior read. Together
+  they remove the main reasons to drop to sed or python for file surgery.
 - **Grouped settings editor in the web app.** The config editor moved from the
   standalone `config.html` page into the preact web app: a full-screen editor
   overlay (`#/group` deep links) with six sections — Overview (tool-usage
@@ -1301,6 +1680,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 
 ### Fixed
+- **Allowlist git hole plugged.** The prefix regex `^git (status|diff|log|
+  show|branch|rev-parse|describe)\b` matched `git branch -D x` (branch
+  deletion) and `git log --output=f` (file write) — a prefix match cannot
+  express those constraints. diff/log/show/branch left the prefix allowlist;
+  the semantic read-only classifier judges them precisely instead
+  (status/rev-parse/describe stay — read-only for any arguments). Edge:
+  operators with BashDefault=Deny must re-add an allow entry for those
+  subcommands if they want them back.
+- **Surgical edits no longer convert line endings.** `edit`/`multi_edit`
+  matched on LF-normalised text but wrote the result back as LF, silently
+  rewriting whole CRLF files as a side effect of a one-line change. The
+  dominant line ending is now detected per file and restored on write
+  (sed-level byte fidelity).
 - **Force-compact no longer races its own completion flag.** `StartForceCompact`
   fired the done callback before the deferred flag clear, so observers of the
   completion callback could still see the controller reporting "compacting".

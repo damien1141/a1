@@ -45,6 +45,14 @@ const (
 	// wrong review only costs a fork. Measured at 0.83 for a clear verdict, so
 	// this admits real answers while rejecting hedged ones.
 	FloorConservative = 0.70
+
+	// FloorEscalate is the floor below which a decision-model verdict is not
+	// trusted enough to act on — and the call site escalates to the session
+	// LLM for the decision instead of discarding it. It sits inside the
+	// measured clear-verdict band (0.51–0.89): answers the wire lands below
+	// it are genuinely hedged, not merely uncalibrated, which is exactly the
+	// band worth a second opinion from the model that owns the context.
+	FloorEscalate = 0.60
 )
 
 // Decisive reports whether an answer meets the given floor.

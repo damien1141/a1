@@ -83,6 +83,15 @@ func (e *Executor) DispatchScript(ctx context.Context, toolName string, args jso
 		return msg, false
 	}
 
+	// Read-before-edit guard: in-script writes face the same invariant as
+	// model-visible ones, or the script tool becomes the edit bypass.
+	if e.readGuard != nil {
+		if msg, refused := e.readGuard(toolName, args); refused {
+			e.ext.EmitToolExecutionEnd(toolName, callID, true)
+			return msg, false
+		}
+	}
+
 	if e.telemetry != nil {
 		e.telemetry.Record(
 			telemetry.Event{Kind: telemetry.EventToolCall, Tool: toolName, CallID: callID, When: time.Now()},
@@ -120,6 +129,9 @@ func (e *Executor) DispatchScript(ctx context.Context, toolName string, args jso
 	// could finish "verified" on stale evidence.
 	if err == nil && !tool.Definition.Readable {
 		e.recordMutation(call, args)
+		if e.readAnchor != nil {
+			e.readAnchor(call, args)
+		}
 	}
 
 	newContent, _, _, _ := e.ext.PostTool(ctx, toolName, callID, args, content, err != nil, errorText(err))

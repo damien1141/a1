@@ -67,6 +67,49 @@ func parseThemeChoice(s string) (dark *bool, normalized string, ok bool) {
 // for keys tools actually read; no engine or tool consumes web.dark_mode,
 // and the only reader that matters (the next page serve) goes through
 // proj.Config(), which the reload refreshes.
+// parsePaletteChoice normalizes the palette choice: "frosted" is the one
+// non-default palette; "classic" and "" clear the key (the default warm
+// paper/charcoal themes).
+func parsePaletteChoice(s string) (palette string, normalized string, ok bool) {
+	switch s {
+	case "frosted":
+		return "frosted", "frosted", true
+	case "classic", "":
+		return "", "classic", true
+	default:
+		return "", "", false
+	}
+}
+
+// handleSetPalette writes the palette choice to config.yaml, mirroring
+// handleSetTheme: the write lands, the project config reloads, and the
+// next page serve stamps the choice pre-paint.
+func (s *Server) handleSetPalette(w http.ResponseWriter, r *http.Request) {
+	if !s.requireProject(w) {
+		return
+	}
+	var req struct {
+		Palette string `json:"palette"`
+	}
+	if err := decodeBody(r, &req); err != nil {
+		writeStatus(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	palette, normalized, ok := parsePaletteChoice(req.Palette)
+	if !ok {
+		writeStatus(w, http.StatusBadRequest, "palette must be classic or frosted")
+		return
+	}
+	if err := project.SetWebPalette(s.proj.Global(), palette); err != nil {
+		writeStatus(w, http.StatusInternalServerError, "save palette: "+err.Error())
+		return
+	}
+	if err := s.proj.LoadConfig(); err != nil {
+		fmt.Fprintf(os.Stderr, "web: reload config after palette save: %v\n", err)
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"palette": normalized})
+}
+
 func (s *Server) handleSetTheme(w http.ResponseWriter, r *http.Request) {
 	if !s.requireProject(w) {
 		return

@@ -68,8 +68,8 @@ func TestCheckBashAllowDenyAsk(t *testing.T) {
 	require.Equal(t, Allow, dec, "go test")
 	dec, _ = g.Check(ctx, Request{Action: ActionBash, Tool: "bash", Command: "sudo true"})
 	require.Equal(t, Deny, dec, "sudo")
-	dec, _ = g.Check(ctx, Request{Action: ActionBash, Tool: "bash", Command: "curl https://example.com"})
-	require.Equal(t, Ask, dec, "curl")
+	dec, _ = g.Check(ctx, Request{Action: ActionBash, Tool: "bash", Command: "curl -o /tmp/out.txt https://example.com"})
+	require.Equal(t, Ask, dec, "curl writing a file")
 }
 
 func TestCheckBashCompoundNotAllowlisted(t *testing.T) {
@@ -105,7 +105,7 @@ func TestModeHeadlessStrictFoldsAsk(t *testing.T) {
 	dec, _ := g.Check(t.Context(), Request{
 		Action:  ActionBash,
 		Tool:    "bash",
-		Command: "curl https://example.com",
+		Command: "curl -o /tmp/out.txt https://example.com",
 	})
 	require.Equal(t, Deny, dec)
 }
@@ -139,7 +139,7 @@ func TestModeAutopilotFoldsAsk(t *testing.T) {
 	dec, _ := g.Check(t.Context(), Request{
 		Action:  ActionBash,
 		Tool:    "bash",
-		Command: "curl https://example.com",
+		Command: "curl -o /tmp/out.txt https://example.com",
 	})
 	require.Equal(t, Deny, dec)
 }

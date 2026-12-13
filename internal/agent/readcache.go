@@ -21,6 +21,18 @@ type readCacheEntry struct {
 	callID string
 	mtime  time.Time
 	args   string // canonical file-mode args (offset/limit); identical reads only
+	// authored is true when the session produced the file's current content
+	// itself (a successful write/edit/multi_edit re-anchors via
+	// anchorAuthoredWrite): the model knows the content because it wrote it,
+	// so the read-before-edit guard accepts it without a live read message.
+	authored bool
+	// cleared is true when the entry's read result was tombstoned by the
+	// micro-compact tier: the message still exists in the tree, but its
+	// content no longer rides in the model's context, so the guard refuses
+	// (shape: "cleared by micro-compaction") and elision must not reuse the
+	// entry. Authored entries are never marked (their guard acceptance does
+	// not depend on the read message). See staleClearedReads.
+	cleared bool
 }
 
 // readElideNote replaces the content of an elided read. It must teach the
@@ -83,10 +95,10 @@ func (engine *Engine) elideUnchangedRead(call llm.ToolCall, args json.RawMessage
 		engine.readCache = make(map[string]readCacheEntry)
 	}
 	prev, ok := engine.readCache[p]
-	if ok && !in.Refresh && prev.mtime.Equal(info.ModTime()) && prev.args == canonical && engine.readResultLive(prev.callID) {
+	if ok && !in.Refresh && !prev.cleared && prev.mtime.Equal(info.ModTime()) && prev.args == canonical && engine.readResultLive(prev.callID) {
 		return readElideNote, true
 	}
-	engine.readCache[p] = readCacheEntry{callID: call.ID, mtime: info.ModTime(), args: canonical}
+	engine.readCache[p] = readCacheEntry{callID: call.ID, mtime: info.ModTime(), args: canonical, authored: false}
 	return "", false
 }
 
@@ -108,4 +120,34 @@ func (engine *Engine) readResultLive(callID string) bool {
 		}
 	}
 	return false
+}
+
+// staleClearedReads marks read-cache entries whose tool message the
+// micro-compact tier tombstoned. The message still exists in the tree (so
+// readResultLive would still report it live), but its content no longer
+// rides in the model's context: the guard must refuse the next edit to that
+// file with the "cleared by micro-compaction" shape, and elision must not
+// reuse the entry. Authored entries are skipped — their guard acceptance
+// rests on the session having written the file, not on the read message.
+func (engine *Engine) staleClearedReads(clearedCallIDs []string) {
+	if engine == nil || len(clearedCallIDs) == 0 {
+		return
+	}
+	engine.readCacheMu.Lock()
+	defer engine.readCacheMu.Unlock()
+	if engine.readCache == nil {
+		return
+	}
+	for path, entry := range engine.readCache {
+		if entry.cleared || entry.authored {
+			continue
+		}
+		for _, id := range clearedCallIDs {
+			if entry.callID == id {
+				entry.cleared = true
+				engine.readCache[path] = entry
+				break
+			}
+		}
+	}
 }

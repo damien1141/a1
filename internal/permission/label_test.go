@@ -38,7 +38,7 @@ func TestCheckUnlabeledRequestPreservesBehavior(t *testing.T) {
 	dec, _ := g.Check(t.Context(), Request{Action: ActionBash, Command: "git status"})
 	assert.Equal(t, Allow, dec)
 
-	dec, _ = g.Check(t.Context(), Request{Action: ActionBash, Command: "curl https://example.com"})
+	dec, _ = g.Check(t.Context(), Request{Action: ActionBash, Command: "curl -o /tmp/out.txt https://example.com"})
 	assert.Equal(t, Ask, dec)
 
 	dec, _ = g.Check(t.Context(), Request{Action: ActionWrite, Paths: []string{ws + "/a.txt"}})

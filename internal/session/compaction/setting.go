@@ -39,8 +39,12 @@ func ModeFromString(s string) (Mode, bool) {
 }
 
 type Settings struct {
-	enabled          bool
-	mode             Mode
+	enabled bool
+	mode    Mode
+	// offloadDir, when set, receives the full text of the region each
+	// compaction drops from context (rendered markdown + a pointer in the
+	// summary). Empty = no offload. See offload.go.
+	offloadDir       string
 	reverseTokens    int
 	keepRecentTokens int
 	// maxKeptTokens caps the kept zone the cut logic may leave behind.
@@ -272,6 +276,13 @@ func (s Settings) MaxKeptTokens() int { return s.maxKeptTokens }
 
 // Mode returns the compaction mode this settings value carries.
 func (s Settings) Mode() Mode { return s.mode }
+
+// WithOffloadDir returns settings carrying the region-offload directory (see
+// offload.go). A value method, like WithMode.
+func (s Settings) WithOffloadDir(dir string) Settings {
+	s.offloadDir = dir
+	return s
+}
 
 // WithMode returns settings carrying the given mode. A value method, like
 // WithBoundaryClassifier: callers chain it after SettingsFor without mutating

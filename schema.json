@@ -1,0 +1,475 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Schema for ~/.a1/config.yaml. Regenerate with: make gen-schema",
+  "properties": {
+    "agents": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "models": {
+          "properties": {
+            "candidates": {
+              "properties": {
+                "explore": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "review": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "worker": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "explore": {
+              "type": "string"
+            },
+            "review": {
+              "type": "string"
+            },
+            "selector_enabled": {
+              "type": "boolean"
+            },
+            "worker": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "browser": {
+      "properties": {
+        "headless": {
+          "type": "boolean"
+        },
+        "profiles": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "proxy": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "checks": {
+      "items": {
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "success": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "compaction": {
+      "properties": {
+        "mode": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "discord": {
+      "properties": {
+        "api": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string"
+        },
+        "gateway": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "jev": {
+      "properties": {
+        "api_key": {
+          "type": "string"
+        },
+        "base_url": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "ollama_base_url": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "timeout_sec": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "learning": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "interval_turns": {
+          "type": "integer"
+        },
+        "memory_enabled": {
+          "type": "boolean"
+        },
+        "skills_enabled": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "matrix": {
+      "properties": {
+        "access_token": {
+          "type": "string"
+        },
+        "homeserver": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        },
+        "room": {
+          "type": "string"
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "memory": {
+      "properties": {
+        "extractor": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "models": {
+      "items": {
+        "properties": {
+          "api": {
+            "type": "string"
+          },
+          "api_key": {
+            "type": "string"
+          },
+          "api_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "base_url": {
+            "type": "string"
+          },
+          "context_window": {
+            "type": "integer"
+          },
+          "default": {
+            "type": "boolean"
+          },
+          "headers": {
+            "type": "object"
+          },
+          "image_enabled": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "personal_read": {
+            "type": "boolean"
+          },
+          "personal_write": {
+            "type": "boolean"
+          },
+          "think_enabled": {
+            "type": "boolean"
+          },
+          "think_level": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "permissions": {
+      "properties": {
+        "ask_timeout_sec": {
+          "type": "integer"
+        },
+        "bash": {
+          "properties": {
+            "allow": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "default": {
+              "type": "string"
+            },
+            "deny": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "bash_risk_guard": {
+          "type": "boolean"
+        },
+        "dangerously_allow_all": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "sandbox": {
+          "type": "string"
+        },
+        "sandbox_network": {
+          "type": "string"
+        },
+        "workspace_only_writes": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "personal": {
+      "properties": {
+        "calendar_dir": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "mail_accounts": {
+          "items": {
+            "properties": {
+              "host": {
+                "type": "string"
+              },
+              "mailbox": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "password": {
+                "type": "string"
+              },
+              "port": {
+                "type": "integer"
+              },
+              "root": {
+                "type": "string"
+              },
+              "tls": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string"
+              },
+              "username": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "mail_dir": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "personas": {
+      "properties": {
+        "active": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "schedules": {
+      "items": {
+        "properties": {
+          "contract": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cron": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "fixed_rate": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "one_time": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "timeout_sec": {
+            "type": "integer"
+          },
+          "workdir": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "search": {
+      "properties": {
+        "searxng_url": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "semantic_search": {
+      "properties": {
+        "embedding_model": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "ollama_base_url": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "skill_path": {
+      "type": "string"
+    },
+    "stoat": {
+      "properties": {
+        "api": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        },
+        "ws": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "tools": {
+      "properties": {
+        "max_tool_calls": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ui": {
+      "properties": {
+        "auto_expand_tool_output": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "usage": {
+      "properties": {
+        "api_key": {
+          "type": "string"
+        },
+        "base_url": {
+          "type": "string"
+        },
+        "monthly_budget_usd": {
+          "type": "number"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "refresh_sec": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "web": {
+      "properties": {
+        "auto_name_sessions": {
+          "type": "boolean"
+        },
+        "dark_mode": {
+          "type": "boolean"
+        },
+        "palette": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "title": "a1 config",
+  "type": "object"
+}

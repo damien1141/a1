@@ -173,7 +173,7 @@ type searchInput struct {
 	// Count returns only per-file match counts instead of every matching line.
 	// The cheapest way to answer "how many places", and a N-files × 1-number
 	// result instead of N lines in context.
-	Count bool `json:"count,omitempty"`
+	Count tooldef.FlexibleBool `json:"count,omitempty"`
 }
 
 // planeOpts carries the text-plane knobs (and the glob that also gates the
@@ -303,7 +303,7 @@ func runSearch(ctx context.Context, input json.RawMessage) (tooldef.Result, erro
 		context:    max(in.Context, 0),
 		glob:       strings.TrimSpace(in.Glob),
 		exclude:    strings.TrimSpace(in.Exclude),
-		count:      in.Count,
+		count:      in.Count.Value(),
 	}
 
 	// Decide which planes to run. In auto mode the query shape picks the
@@ -365,7 +365,7 @@ func runSearch(ctx context.Context, input json.RawMessage) (tooldef.Result, erro
 	}
 
 	var content string
-	if in.Count {
+	if in.Count.Value() {
 		content = renderCountResults(ranked, query, mode, total)
 	} else {
 		content = renderSearchResults(ranked, query, mode, total)

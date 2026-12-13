@@ -1392,6 +1392,24 @@ func (c *EngineController) Compacting() bool {
 	return c != nil && c.compacting.Load()
 }
 
+// SetAutoCompact enables or disables every automatic compaction path (the
+// post-turn scheduled compaction and the overflow-recovery compaction).
+// A manual /compact is never gated.
+func (c *EngineController) SetAutoCompact(enabled bool) {
+	if c == nil || c.engine == nil {
+		return
+	}
+	c.engine.SetAutoCompactEnabled(enabled)
+}
+
+// AutoCompact reports whether automatic compaction is enabled.
+func (c *EngineController) AutoCompact() bool {
+	if c == nil || c.engine == nil {
+		return false
+	}
+	return c.engine.AutoCompactEnabled()
+}
+
 // StartForceCompact runs a user-initiated compaction on a background
 // goroutine and reports the outcome through done (nil = compacted,
 // ErrNothingToCompact = no-op, ErrCompactionRunning = refused double-run,

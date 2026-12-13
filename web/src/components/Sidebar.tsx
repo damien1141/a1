@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { MessageSquarePlus, RefreshCw, Pin, Search, Settings, Trash2, Check, X, ExternalLink } from "lucide-preact";
 import * as api from '../api';
 import { personaAvatar } from './Avatar';
-import { ThemeToggleButton } from './ThemeToggle';
+import { ThemeToggleButton, PaletteToggleButton } from './ThemeToggle';
 
 interface Props {
   sessions: api.SessionMeta[];
@@ -110,6 +110,7 @@ export function Sidebar({ sessions, currentSession, pins, onSelect, onRefresh, o
         </div>
         <div class="flex items-center gap-0.5">
           <ThemeToggleButton />
+          <PaletteToggleButton />
           {/* Config editor: opens in place — a full page load to /settings
               flashed the whole app for nothing. */}
           <button

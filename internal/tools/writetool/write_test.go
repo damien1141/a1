@@ -112,11 +112,11 @@ func TestRunWrite_ModeEditDispatchesToEdit(t *testing.T) {
 
 func TestRunWrite_UnknownModeErrors(t *testing.T) {
 	tool := WriteTool()
-	b, _ := json.Marshal(map[string]any{"mode": "append", "path": "/tmp/x", "content": "x"})
+	b, _ := json.Marshal(map[string]any{"mode": "frobnicate", "path": "/tmp/x", "content": "x"})
 	_, err := tool.Run(t.Context(), b)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "unknown write mode")
-	require.Contains(t, err.Error(), "append")
+	require.Contains(t, err.Error(), "frobnicate")
 }
 
 func TestWriteTool_SchemaHasModeEnum(t *testing.T) {
@@ -124,7 +124,7 @@ func TestWriteTool_SchemaHasModeEnum(t *testing.T) {
 	modeParam, ok := tool.Definition.Params.Properties["mode"].(map[string]any)
 	require.True(t, ok, "mode param should be present")
 	enum, _ := modeParam["enum"].([]string)
-	require.Equal(t, []string{"write", "edit"}, enum)
+	require.Equal(t, []string{"write", "edit", "append"}, enum)
 }
 
 func TestRunWrite_ModeEditReplaceAll(t *testing.T) {

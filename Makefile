@@ -111,7 +111,16 @@ lint-markdown:
 deadcode:
 	./scripts/deadcode-check.sh
 
-check: fmt-check lint deadcode
+archpolicy:
+	go run ./cmd archpolicy check
+
+gen-schema:
+	go run ./cmd gen-schema --out schema.json
+
+lint-docs:
+	go run ./cmd lint --check
+
+check: fmt-check lint lint-docs deadcode archpolicy
 
 # Rust extension SDK checks: format + lint (CI mirrors this).
 check-rust:

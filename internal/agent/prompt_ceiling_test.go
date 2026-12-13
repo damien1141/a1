@@ -110,8 +110,12 @@ func TestToolDescriptionsStayLean_Negative(t *testing.T) {
 	}
 	// Measured at 12,599 bytes after trimming; 14,151 after the 2026-12-11
 	// friction pass (test/context/diagnostics descriptions grew by ~150 bytes
-	// of operational facts). User-approved: cap moves to 14,200.
-	const maxTotalDescBytes = 14200
+	// of operational facts). User-approved: cap moves to 14,200. Then
+	// 2026-12-12: +50 for the read-before-edit guard note on write (user:
+	// "just increase the cap by 50 lol"). Same day: +310 for the edit tool's
+	// regex/append modes (sed-fidelity pass) — operational mode documentation,
+	// not persuasion.
+	const maxTotalDescBytes = 14560
 	if total > maxTotalDescBytes {
 		t.Errorf("tool descriptions total %d bytes (cap %d, measured baseline 12599) — "+
 			"trim prose, keep the operational facts; persuasion belongs in the system prompt",

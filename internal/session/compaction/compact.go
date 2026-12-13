@@ -22,7 +22,11 @@ type CompactionPreparation struct {
 	IsMidTurnCut        bool
 	// Mode selects how the history is reduced. Zero value is ModeJEV, matching
 	// the config default; a caller that wants the old behaviour sets ModeLLM.
-	Mode            Mode
+	Mode Mode
+	// OffloadDir, when set, receives the full text of the region this
+	// compaction drops from context (rendered markdown), so exact quotes
+	// stay reachable after the summary replaces them. Empty = no offload.
+	OffloadDir      string
 	TokensBefore    int
 	PreviousSummary string
 	// ReserveTokens is the headroom compaction keeps from the context window;
@@ -166,6 +170,7 @@ func PrepareCompact(
 		PreviousPreserveData: previousPreserveData,
 		FileOps:              *fileOps,
 		IsMidTurnCut:         cutPoint.isMidTurnCut,
+		OffloadDir:           settings.offloadDir,
 		Mode:                 settings.Mode(),
 		ReserveTokens:        settings.reverseTokens,
 	}, nil
@@ -210,10 +215,16 @@ func Compact(
 			if ev := strings.TrimSpace(preparation.EvidenceState); ev != "" {
 				summary += "\n\n" + ev
 			}
+			summary = applyRegionOffload(preparation, summary)
 			return session.Compaction{
 				Summary:          summary,
 				FirstKeptEntryID: preparation.FirstKeptEntryId,
 				TokensBefore:     preparation.TokensBefore,
+				// Previous rounds' preserveData survives into the new
+				// entry: the carry-forward is the contract (a producer —
+				// e.g. hook preserveData — writes it once, and every
+				// subsequent round must not drop it).
+				PreserveData: preparation.PreviousPreserveData,
 				Details: session.CompactionDetails{
 					ReadFiles:     readFiles,
 					ModifiedFiles: modifiedFiles,
@@ -245,10 +256,14 @@ func Compact(
 		summary += "\n\n" + record
 	}
 
+	summary = applyRegionOffload(preparation, summary)
+
 	return session.Compaction{
 		Summary:          summary,
 		FirstKeptEntryID: preparation.FirstKeptEntryId,
 		TokensBefore:     preparation.TokensBefore,
+		// See the jev-mode return: preserveData carries forward.
+		PreserveData: preparation.PreviousPreserveData,
 		Details: session.CompactionDetails{
 			ReadFiles:     readFiles,
 			ModifiedFiles: modifiedFiles,

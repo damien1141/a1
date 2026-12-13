@@ -35,6 +35,25 @@
         el.dataset.theme = 'light';
       }
     })();
+    // Palette boot: sync the frosted palette BEFORE first paint, same
+    // ruling as the theme above — a server-stamped data-palette (config.yaml
+    // web.palette, written by PUT /api/palette) wins outright; otherwise this
+    // browser's cached choice applies.
+    (function () {
+      var el = document.documentElement;
+      var stamped = el.getAttribute('data-palette');
+      try {
+        if (stamped === 'frosted') {
+          try { localStorage.setItem('a1-palette', 'frosted'); } catch (e) {}
+          return;
+        }
+        var p = localStorage.getItem('a1-palette');
+        if (p === 'frosted') el.setAttribute('data-palette', 'frosted');
+        else el.removeAttribute('data-palette');
+      } catch (e) {
+        if (stamped !== 'frosted') el.removeAttribute('data-palette');
+      }
+    })();
   </script>
   <style>
     /* HarmonyOS Sans — loaded if installed on the system; falls back to
@@ -42,8 +61,8 @@
        font-sans config. The @font-face below is for when the TTFs are
        cached in ~/.a1/fonts/ (same system as the agent harness). */
   </style>
-  <script type="module" crossorigin src="/assets/index-CcuyJXHB.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-DL3cw8qe.css">
+  <script type="module" crossorigin src="/assets/index-BVtMMO4o.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-BP2kvC-e.css">
 </head>
 <body>
   <div id="app"></div>

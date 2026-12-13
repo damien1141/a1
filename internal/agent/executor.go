@@ -11,11 +11,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/damien1141/a1/internal/approval"
 	"github.com/damien1141/a1/internal/artifacts"
 	"github.com/damien1141/a1/internal/debuglog"
 	"github.com/damien1141/a1/internal/evidence"
 	"github.com/damien1141/a1/internal/extension"
+	"github.com/damien1141/a1/internal/hooks"
 	"github.com/damien1141/a1/internal/llm"
+	"github.com/damien1141/a1/internal/lsp"
 	"github.com/damien1141/a1/internal/permission"
 	"github.com/damien1141/a1/internal/session"
 	"github.com/damien1141/a1/internal/session/memory"
@@ -37,13 +40,26 @@ const (
 
 // Executor runs model tool_calls against a tool registry and emits ToolData for the UI.
 type Executor struct {
-	registry   tools.Registry
-	gate       permission.Gate
-	ask        permission.AskFunc
-	question   tooldef.QuestionFunc
-	ext        *extension.Runner // nil = disabled; methods are nil-safe no-ops
-	sessionID  string
-	cwd        string
+	registry  tools.Registry
+	gate      permission.Gate
+	ask       permission.AskFunc
+	approval  *approval.Manager // nil = per-call approvals (legacy); set = batch cycles
+	question  tooldef.QuestionFunc
+	ext       *extension.Runner // nil = disabled; methods are nil-safe no-ops
+	sessionID string
+	cwd       string
+
+	// hookSource is the user-hook config source (~/.a1/hooks.yaml); the
+	// runner is built lazily from it on first hook fire so it captures the
+	// cwd SetMeta provides. nil source = hooks disabled. See hooks_wiring.go.
+	hookSource hooks.Source
+	hookOnce   sync.Once
+	hookRunner *hooks.Runner
+
+	// lspManager is the session's language-server manager (nil = code
+	// intelligence unavailable). Set at bind time; rides the tool-call
+	// context so LSP tools resolve their server at call time.
+	lspManager *lsp.Manager
 	memoryBank sessionMemoryBank
 	telemetry  *telemetry.Recorder
 	// evidence is the protected evidence ledger (nil = disabled). Completed
@@ -75,6 +91,18 @@ type Executor struct {
 	// live context (engine-owned, compaction-aware; nil = disabled, the
 	// default on a bare executor). Installed via SetReadElider.
 	readElider func(call llm.ToolCall, args json.RawMessage) (string, bool)
+
+	// readGuard is the engine-side read-before-edit guard: it refuses a
+	// write-family call targeting an existing file whose current content the
+	// session has not provably seen (nil = disabled). Installed via
+	// SetReadGuard; the engine binds guardReadBeforeEdit.
+	readGuard func(toolName string, args json.RawMessage) (string, bool)
+
+	// readAnchor re-anchors the engine's read cache after a successful file
+	// mutation, so the session's own writes do not stale the guard (nil =
+	// disabled). Installed via SetReadAnchor; the engine binds
+	// anchorAuthoredWrite.
+	readAnchor func(call llm.ToolCall, args json.RawMessage)
 
 	// imageEnabled mirrors the active model's ImageEnabled flag so tool
 	// results can attach image blocks only for models that can see them.
@@ -386,7 +414,7 @@ func (e *Executor) runSequential(
 			results = append(results, e.cancelResult(call, emit))
 			continue
 		}
-		msg, halt, reason := e.runOne(ctx, call, emit)
+		msg, halt, reason := e.runOne(ctx, call, emit, nil)
 		results = append(results, msg)
 		if halt {
 			return results, true, reason
@@ -427,14 +455,47 @@ func (e *Executor) runConcurrent(
 		return true
 	}
 
+	// Approval cycle (Turnstone #2/#3): one prompt covers the whole batch.
+	// Only opened when a prompter exists — headless runs keep the per-call
+	// rejection path. The batch operation is swept at the end: a cycle
+	// nobody asked about closes as Deny (undecided = unapproved, matching
+	// the Ask≡Deny headless fold); a decided cycle is untouched.
+	var cycle *approval.Cycle
+	var sweepOp string
+	var batch *batchAsker
+	if e.approval != nil && e.ask != nil && len(calls) > 0 {
+		sweepOp = e.approval.NewOperation()
+		members := make([]string, len(calls))
+		for i, c := range calls {
+			members[i] = c.ID
+		}
+		cycle = e.approval.Open(sweepOp, members)
+		batch = &batchAsker{mgr: e.approval, cycle: cycle, ask: e.ask, summaries: batchSummaries(calls)}
+	}
+
+	// Bounded parallelism: goroutines are cheap, concurrent tool execution
+	// is not. Turnstone's ThreadPoolExecutor shape (max_workers=min(4, n))
+	// tuned for a1: read-only calls are I/O-bound and model batches are
+	// usually small, so 8 keeps latency low while capping contention.
+	const maxParallelBatchWorkers = 8
+	sem := make(chan struct{}, min(len(calls), maxParallelBatchWorkers))
 	var wg sync.WaitGroup
 	for i, call := range calls {
 		wg.Go(func() {
-			msg, halt, reason := e.runOne(ctx, call, lockedEmit)
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			var override permission.AskFunc
+			if batch != nil {
+				override = batch.askFunc
+			}
+			msg, halt, reason := e.runOne(ctx, call, lockedEmit, override)
 			outcomes[i] = outcome{msg: msg, halt: halt, reason: reason}
 		})
 	}
 	wg.Wait()
+	if cycle != nil {
+		e.approval.SweepOperation(sweepOp)
+	}
 
 	msgs = make([]llm.Message, 0, len(calls))
 	for _, o := range outcomes {
@@ -455,6 +516,7 @@ func (e *Executor) runOne(
 	ctx context.Context,
 	call llm.ToolCall,
 	emit func(session.ToolData) bool,
+	askOverride permission.AskFunc,
 ) (msg llm.Message, halt bool, reason string) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -470,15 +532,19 @@ func (e *Executor) runOne(
 			reason = ""
 		}
 	}()
-	return e.runOneChecked(ctx, call, emit)
+	return e.runOneChecked(ctx, call, emit, askOverride)
 }
 
 func (e *Executor) runOneChecked(
 	ctx context.Context,
 	call llm.ToolCall,
 	emit func(session.ToolData) bool,
+	askOverride permission.AskFunc,
 ) (llm.Message, bool, string) {
 	ctx = tools.WithCwd(ctx, e.cwd)
+	if e.lspManager != nil {
+		ctx = lsp.WithManager(ctx, e.lspManager)
+	}
 	// Script dispatch (scripttool's RPC): every tool Run carries this
 	// executor's dispatch pipeline, so the script tool's child process
 	// lands back in the executor that gated the script itself.
@@ -559,6 +625,33 @@ func (e *Executor) runOneChecked(
 
 	e.ext.EmitToolExecutionStart(call.Function.Name, call.ID, args)
 
+	// User hooks (PreToolUse) fire before the extension pipeline: a hook
+	// rewrite is what the gate and extensions see, and a hook deny or halt
+	// beats everything downstream. See hooks_wiring.go.
+	if e.hooksActive() {
+		rewritten, denyReason, haltReason := e.preToolHooks(ctx, call, args)
+		if rewritten != "" {
+			args = json.RawMessage(rewritten)
+			if tool.DetailFromArgs != nil {
+				if d := tool.DetailFromArgs(args); d != "" {
+					detail = d
+					detailIsArgs = false
+				}
+			} else {
+				detail = string(args)
+				detailIsArgs = true
+			}
+		}
+		if denyReason != "" {
+			msg := e.guardRefusal(call, args, "blocked by hook: "+denyReason)
+			return e.rejectResult(call, detail, msg, emit), false, ""
+		}
+		if haltReason != "" {
+			msg := e.guardRefusal(call, args, "turn halted by hook: "+haltReason)
+			return e.rejectResult(call, detail, msg, emit), true, haltReason
+		}
+	}
+
 	// ExtensionPre → Gate → Run → ExtensionPost. Pre runs before permission Ask
 	// so org policy can deny without prompting the user.
 	var preContext string
@@ -582,6 +675,18 @@ func (e *Executor) runOneChecked(
 		} else {
 			detail = string(args)
 			detailIsArgs = true
+		}
+	}
+
+	// Read-before-edit guard: refuse a write-family call that targets an
+	// existing file whose current content the session has not provably seen
+	// (never read, read compacted away, or changed since the read). Checked
+	// after PreTool so an extension-rewritten path cannot slip past, and
+	// folded into the loop guard like every other correctable failure.
+	if e.readGuard != nil {
+		if msg, refused := e.readGuard(call.Function.Name, args); refused {
+			msg = e.guardRefusal(call, args, msg)
+			return e.rejectResult(call, detail, msg, emit), false, ""
 		}
 	}
 
@@ -672,7 +777,7 @@ func (e *Executor) runOneChecked(
 		}
 	}
 
-	if msg, rejected := e.checkPermission(ctx, call, args, detail, emit); rejected {
+	if msg, rejected := e.checkPermission(ctx, call, args, detail, emit, askOverride); rejected {
 		if e.loopGuard != nil {
 			d, notice, _ := e.loopGuard.Report(call.Function.Name, string(args), msg.Content, call.ID, true, tool.Definition.Readable)
 			msg.Content = appendGuardNotes(msg.Content, d, notice)
@@ -709,6 +814,9 @@ func (e *Executor) runOneChecked(
 	// its file effects cannot be attributed without semantic analysis).
 	if err == nil && !tool.Definition.Readable {
 		e.recordMutation(call, args)
+		if e.readAnchor != nil {
+			e.readAnchor(call, args)
+		}
 	}
 
 	if e.telemetry != nil {
@@ -833,6 +941,42 @@ func (e *Executor) runOneChecked(
 		content = newContent
 		output = newContent
 	}
+
+	// User hooks (PostToolUse / PostToolUseFailure) get the observation the
+	// extensions produced: they may rewrite the output, add context, or
+	// halt the turn.
+	if e.hooksActive() {
+		hContent, hCtx, hStop, hReason := e.postToolHooks(ctx, call, content, errText, err != nil)
+		if hContent != "" && hContent != content {
+			content = hContent
+			output = hContent
+		}
+		if hCtx != "" {
+			if postContext != "" {
+				postContext += "\n"
+			}
+			postContext += hCtx
+		}
+		if hStop && !postStop {
+			postStop = true
+			if postReason == "" {
+				postReason = hReason
+			}
+		}
+	}
+
+	// Post-edit diagnostics (Crush's apply.go, a1-shaped): after a
+	// file-mutating tool succeeds, sync the language server with the new
+	// content and append whatever diagnostics it publishes — the model
+	// sees compile errors in the same round the edit landed instead of
+	// discovering them at the next build. Silent for file types without
+	// a server; never fails the tool call. See lsp_apply.go.
+	if e.lspManager != nil && err == nil {
+		if note := e.postEditDiagnostics(ctx, call.Function.Name, args); note != "" {
+			content += "\n\n" + note
+		}
+	}
+
 	e.ext.EmitToolExecutionEnd(call.Function.Name, call.ID, err != nil)
 
 	// Tool loop guardrail, post-call: fold the completed observation into
@@ -1138,6 +1282,7 @@ func (e *Executor) checkPermission(
 	args json.RawMessage,
 	detail string,
 	emit func(session.ToolData) bool,
+	askOverride permission.AskFunc,
 ) (llm.Message, bool) {
 	req, err := permission.ExtractAt(call.Function.Name, args, e.cwd)
 	if err != nil {
@@ -1160,7 +1305,11 @@ func (e *Executor) checkPermission(
 		}
 		return e.rejectResult(call, detail, reason, emit), true
 	case permission.Ask:
-		if e.ask == nil {
+		askFn := e.ask
+		if askOverride != nil {
+			askFn = askOverride
+		}
+		if askFn == nil {
 			if reason == "" {
 				reason = "tool requires approval but no ask handler is configured"
 			}
@@ -1169,7 +1318,7 @@ func (e *Executor) checkPermission(
 		res, askErr := func() (permission.AskResult, error) {
 			e.askMu.Lock()
 			defer e.askMu.Unlock()
-			return e.ask(ctx, req, reason)
+			return askFn(ctx, req, reason)
 		}()
 		if askErr != nil {
 			msg := fmt.Sprintf("approval failed: %v", askErr)

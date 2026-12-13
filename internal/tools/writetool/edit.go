@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/damien1141/a1/internal/llm"
@@ -84,24 +86,56 @@ func EditTool() tooldef.Tool {
 }
 
 type editInput struct {
-	Path      string `json:"path"`
-	OldStr    string `json:"old_str"`
-	NewStr    string `json:"new_str"`
-	StartLine int    `json:"start_line,omitempty"`
-	EndLine   int    `json:"end_line,omitempty"`
-	Fuzzy     bool   `json:"fuzzy,omitempty"`
+	Path      string               `json:"path"`
+	OldStr    string               `json:"old_str"`
+	NewStr    string               `json:"new_str"`
+	StartLine int                  `json:"start_line,omitempty"`
+	EndLine   int                  `json:"end_line,omitempty"`
+	Fuzzy     tooldef.FlexibleBool `json:"fuzzy,omitempty"`
 	// ReplaceAll swaps the uniqueness requirement for "every occurrence": the
 	// model's most common intent behind an ambiguous old_str that is not
 	// stale but genuinely repeated (a symbol used N times in one file).
-	ReplaceAll bool `json:"replace_all,omitempty"`
+	ReplaceAll tooldef.FlexibleBool `json:"replace_all,omitempty"`
+	// Regex treats old_str as a Go pattern instead of literal text. new_str
+	// stays literal (no $1-style expansion): the edit tool's job is precision,
+	// and backreference cleverness belongs in the script tool where it can be
+	// tested.
+	Regex tooldef.FlexibleBool `json:"regex,omitempty"`
+	// Append adds new_str to the end of the file (echo >> semantics, with the
+	// guard and the diff the shell lacks). Takes only new_str.
+	Append tooldef.FlexibleBool `json:"append,omitempty"`
 }
 
 // applyEdit resolves one edit against the file's content and returns the new
 // content. Pure: no I/O, so a batch can run every edit against an in-memory map
 // and only touch disk once all of them resolve.
 func applyEdit(fileStr string, in editInput) (string, error) {
-	oldStr := util.NormalizeLF(in.OldStr)
 	newStr := util.NormalizeLF(in.NewStr)
+
+	// Append: echo >> semantics with the safety the shell lacks — the result
+	// is diffed, the read-before-edit guard still applies, and a separating
+	// newline is inserted when the file does not end with one, so the append
+	// never glues onto the last line.
+	if in.Append.Value() {
+		if newStr == "" {
+			return "", errors.New("append requires a non-empty new_str")
+		}
+		out := fileStr
+		if out != "" && !strings.HasSuffix(out, "\n") {
+			out += "\n"
+		}
+		return out + newStr, nil
+	}
+
+	oldStr := util.NormalizeLF(in.OldStr)
+
+	if in.Regex.Value() {
+		if in.StartLine > 0 || in.EndLine > 0 {
+			return "", errors.New(
+				"regex and start_line/end_line are mutually exclusive — a pattern matches text, a range picks it by position")
+		}
+		return applyRegexEdit(fileStr, in, newStr)
+	}
 
 	rangeMode := in.StartLine > 0 || in.EndLine > 0
 	if rangeMode {
@@ -122,7 +156,7 @@ func applyEdit(fileStr string, in editInput) (string, error) {
 	}
 
 	count := strings.Count(fileStr, oldStr)
-	if count == 0 && in.Fuzzy && !rangeMode {
+	if count == 0 && in.Fuzzy.Value() && !rangeMode {
 		// Whitespace-tolerant fallback: match ignoring indentation, then
 		// replace the EXACT file text that matched (never the model's spacing, or
 		// the edit would rewrite indentation as a side effect).
@@ -132,22 +166,85 @@ func applyEdit(fileStr string, in editInput) (string, error) {
 		}
 	}
 	if count == 0 {
-		return "", errors.New(diagnoseEditMiss(fileStr, oldStr).render(in.Path, in.OldStr, in.Fuzzy))
+		return "", errors.New(diagnoseEditMiss(fileStr, oldStr).render(in.Path, in.OldStr, in.Fuzzy.Value()))
 	}
-	if count > 1 && !in.ReplaceAll {
+	if count > 1 && !in.ReplaceAll.Value() {
 		return "", errors.New(ambiguityReport(fileStr, oldStr, in.Path, count))
 	}
 	n := 1
-	if in.ReplaceAll {
+	if in.ReplaceAll.Value() {
 		n = -1
 	}
 	return strings.Replace(fileStr, oldStr, newStr, n), nil
+}
+
+// applyRegexEdit applies a regexp edit with the same discipline as a literal
+// one: exactly one match unless replace_all, with an ambiguity report that
+// names the match locations. Splicing is done manually so new_str can never
+// be expanded by regexp replacement semantics.
+func applyRegexEdit(fileStr string, in editInput, newStr string) (string, error) {
+	pattern := util.NormalizeLF(in.OldStr)
+	if pattern == "" {
+		return "", errors.New("regex requires a non-empty pattern")
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return "", fmt.Errorf("regex %s is invalid: %v — if you meant literal text, escape the metacharacters (. + * ? ( ) [ ] { } | \\ ^ $) or drop regex:true",
+			clipLine(in.OldStr, 80), err)
+	}
+	matches := re.FindAllStringIndex(fileStr, -1)
+	if len(matches) == 0 {
+		return "", fmt.Errorf("no match for regex %s in %s — if you meant literal text (it may contain . + * ? ( ) [ ] { } | \\ ^ $), drop regex:true or escape them",
+			clipLine(in.OldStr, 80), in.Path)
+	}
+	if len(matches) > 1 && !in.ReplaceAll.Value() {
+		return "", errors.New(regexAmbiguityReport(fileStr, in.Path, matches))
+	}
+	var b strings.Builder
+	last := 0
+	limit := len(matches)
+	if !in.ReplaceAll.Value() {
+		limit = 1
+	}
+	for _, m := range matches[:limit] {
+		b.WriteString(fileStr[last:m[0]])
+		b.WriteString(newStr)
+		last = m[1]
+	}
+	b.WriteString(fileStr[last:])
+	return b.String(), nil
+}
+
+// dominantLineEnding reports the line ending a file predominantly uses, so a
+// surgical edit restores it after LF-normalised matching instead of silently
+// converting the whole file (sed-level byte fidelity). Mixed files: the
+// majority wins. Files with no CR keep "\n".
+func dominantLineEnding(raw string) string {
+	crlf := strings.Count(raw, "\r\n")
+	loneLF := strings.Count(raw, "\n") - crlf
+	loneCR := strings.Count(raw, "\r") - crlf
+	switch {
+	case crlf > loneLF && crlf > loneCR:
+		return "\r\n"
+	case loneCR > crlf && loneCR > loneLF:
+		return "\r"
+	}
+	return "\n"
 }
 
 func runEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, error) {
 	var in editInput
 	if err := json.Unmarshal(input, &in); err != nil {
 		return tooldef.Result{}, fmt.Errorf("failed to parse edit arguments: %w", err)
+	}
+	// mode=append rides this handler (the write tool dispatches it here):
+	// detect the envelope flag; from here on it is just in.Append.
+	var envelope struct {
+		Mode string `json:"mode"`
+	}
+	if json.Unmarshal(input, &envelope) == nil &&
+		strings.EqualFold(strings.TrimSpace(envelope.Mode), "append") {
+		in.Append = tooldef.FlexibleBool(true)
 	}
 	path := strings.TrimSpace(in.Path)
 	if path == "" {
@@ -171,11 +268,21 @@ func runEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, error)
 		return tooldef.Result{}, err
 	}
 
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return tooldef.Result{}, fmt.Errorf("failed to read file %s: %w", path, err)
+	content, readErr := os.ReadFile(path)
+	existed := readErr == nil
+	if readErr != nil {
+		if !in.Append.Value() || !errors.Is(readErr, fs.ErrNotExist) {
+			return tooldef.Result{}, fmt.Errorf("failed to read file %s: %w", path, readErr)
+		}
+		// append to a missing file creates it — echo >> semantics.
+		content = nil
 	}
-	fileStr := util.NormalizeLF(string(content))
+	raw := string(content)
+	// Surgical edits must not convert the file's line endings as a side
+	// effect: match and edit on LF-normalised text, then restore the file's
+	// own dominant ending before writing.
+	ending := dominantLineEnding(raw)
+	fileStr := util.NormalizeLF(raw)
 
 	// applyEdit is the single matching implementation: multi_edit and
 	// write(mode=edit) all route through it, so diagnostics, the fuzzy
@@ -191,13 +298,22 @@ func runEdit(ctx context.Context, input json.RawMessage) (tooldef.Result, error)
 		return tooldef.Result{}, err
 	}
 
+	diffNext := next
+	if ending != "\n" {
+		next = strings.ReplaceAll(next, "\n", ending)
+	}
 	if err := os.WriteFile(path, []byte(next), 0o644); err != nil {
 		return tooldef.Result{}, fmt.Errorf("failed to write file %s: %w", path, err)
 	}
 
 	display := tooldef.RelToCwd(ctx, path)
-	body := fmt.Sprintf("Updated %s.\n\n%s", display,
-		util.GenerateFileDiff(path, fileStr, next, 3))
+	var body string
+	if existed {
+		body = fmt.Sprintf("Updated %s.\n\n%s", display,
+			util.GenerateFileDiff(path, fileStr, diffNext, 3))
+	} else {
+		body = fmt.Sprintf("Created %s by appending.\n\n%s", display, prefixedLines(diffNext, "+"))
+	}
 
 	return tooldef.Result{
 		Content: body,

@@ -14,16 +14,19 @@ import (
 	"time"
 
 	"github.com/damien1141/a1/internal/agent/prompt"
+	"github.com/damien1141/a1/internal/approval"
 	"github.com/damien1141/a1/internal/contextbreakdown"
 	"github.com/damien1141/a1/internal/debuglog"
 	"github.com/damien1141/a1/internal/engineaccess"
 	"github.com/damien1141/a1/internal/evidence"
 	"github.com/damien1141/a1/internal/extension"
+	"github.com/damien1141/a1/internal/hooks"
 	"github.com/damien1141/a1/internal/job"
 	"github.com/damien1141/a1/internal/llm"
 	llmclient "github.com/damien1141/a1/internal/llm/client"
 	"github.com/damien1141/a1/internal/llm/jev"
 	"github.com/damien1141/a1/internal/llm/skills"
+	"github.com/damien1141/a1/internal/lsp"
 	"github.com/damien1141/a1/internal/mcp"
 	"github.com/damien1141/a1/internal/memstore"
 	"github.com/damien1141/a1/internal/permission"
@@ -37,6 +40,7 @@ import (
 	"github.com/damien1141/a1/internal/tools"
 	"github.com/damien1141/a1/internal/tools/calendartool"
 	"github.com/damien1141/a1/internal/tools/kanbantool"
+	"github.com/damien1141/a1/internal/tools/lsptool"
 	"github.com/damien1141/a1/internal/tools/mailtool"
 	"github.com/damien1141/a1/internal/tools/memtool"
 	"github.com/damien1141/a1/internal/tools/scheduletool"
@@ -305,6 +309,17 @@ type Engine struct {
 	// would append two compaction entries — the second summarizing a
 	// zone the first already folded.
 	compactMu sync.Mutex
+	// autoCompactDisabled gates every automatic compaction path (the
+	// post-turn scheduled compaction and the overflow-recovery compaction).
+	// Inverted so the zero value is "enabled": a bare Engine or a config
+	// gap never silently loses automatic compaction. The Ctrl+K palette
+	// toggles it; a manual /compact is never gated.
+	autoCompactDisabled atomic.Bool
+	// compactFailures counts consecutive compaction failures. At
+	// compactBreakerLimit the automatic paths stop (a summarizer that keeps
+	// failing is a wall, not a retry target); any success resets, and a
+	// manual /compact bypasses the breaker — it is the human override.
+	compactFailures atomic.Int32
 	// jevAdv is the optional JEV decision-model advisor for evidence
 	// admission (nil = deterministic classifiers only). See
 	// jev_evidence.go.
@@ -408,6 +423,7 @@ func NewEngine(model llm.ModelConfig, sess *Session, opts ...EngineOption) (*Eng
 	engine.extensions.SetMeta(engine.SessionID(), engine.SessionCwd())
 	toolList := engine.buildToolList(engine.baseTools)
 	engine.client = llmclient.NewClient(model, engine.hooks, tools.Definitions(toolList), engine.systemPrompt()).SetKeyPool(engine.poolFor(model)).SetCacheScope(engine.cacheScope())
+	engine.wireRiskEscalator()
 	// Learning loop intervals: a review every defaultLearnNudgeInterval
 	// opportunities unless an option said otherwise (learning.go owns
 	// the semantics; this is just the default install).
@@ -441,6 +457,7 @@ func (engine *Engine) buildToolList(base []tools.Tool) []tools.Tool {
 func (engine *Engine) buildCoreTools(base []tools.Tool) []tools.Tool {
 	if base == nil {
 		base = tools.DefaultTools()
+		base = append(base, lsptool.LspTools()...)
 	}
 	out := base
 	// contract tool: the model's declaration surface for machine-checked
@@ -916,6 +933,14 @@ func (engine *Engine) bindExecutor(registry tools.Registry) {
 	engine.executor = NewExecutor(registry, engine.gate, engine.ask, engine.extensions, engine.question)
 	engine.executor.approveAdmit = approveAdmitFunc(engine.gate)
 	engine.executor.SetMeta(engine.SessionID(), engine.SessionCwd())
+	// User hooks: ~/.a1/hooks.yaml, hot-reloaded per event (Crush port).
+	engine.executor.SetHookSource(hooks.LoadFileSource(hooks.DefaultPath()))
+	// Language servers: gopls for Go files when the binary is found
+	// (Crush #1 port). Close is wired once the engine grows a lifecycle
+	// hook — see TODO.
+	engine.executor.SetLspManager(lsp.NewManager(engine.SessionCwd(), nil))
+	// Batch-atomic approvals (Turnstone #2/#3): one prompt per concurrent batch.
+	engine.executor.SetApprovalManager(&approval.Manager{})
 	engine.executor.SetEvidenceLedger(engine.evidence)
 	// The governed latch is read live at record time, so a mid-session
 	// ledger swap (SetEvidenceLedger) or the first declaration takes
@@ -929,6 +954,12 @@ func (engine *Engine) bindExecutor(registry tools.Registry) {
 	// a long session, and the compaction-aware liveness check keeps it
 	// safe by construction.
 	engine.executor.SetReadElider(engine.elideUnchangedRead)
+	// Read-before-edit guard + post-mutation anchor: the guard refuses blind
+	// edits against files whose current content the session has not seen;
+	// the anchor re-validates content the session authored itself. Both ride
+	// the same compaction-aware read cache as the elider.
+	engine.executor.SetReadGuard(engine.guardReadBeforeEdit)
+	engine.executor.SetReadAnchor(engine.anchorAuthoredWrite)
 	// Image blocks ride tool results only for vision-capable models;
 	// rebind on every model switch so the flag never goes stale.
 	engine.executor.SetImageEnabled(engine.modelCfg.ImageEnabled)
@@ -1330,6 +1361,9 @@ func (engine *Engine) SetPermission(gate permission.Gate, ask permission.AskFunc
 		engine.executor.ask = ask
 		engine.executor.approveAdmit = approveAdmitFunc(gate)
 	}
+	// A mode switch rebuilds the gate: re-arm the risk escalator on the
+	// new one so a hedged decision-model verdict keeps its second opinion.
+	engine.wireRiskEscalator()
 }
 
 // SetBasePermissionMode updates the mode restored when a persona without a
@@ -1640,6 +1674,10 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 			// model round, before the API call.
 			engine.tickSkillIteration()
 			msgs := engine.session.BuildContext()
+			// Micro-compact tier: tombstone stale tool results when token
+			// pressure nears the full tier's safety valve (projection only —
+			// the session tree keeps the full history for the UI).
+			msgs = engine.applyMicroCompact(msgs)
 			// A1_DEBUG_PROMPT=1: report what this request actually costs before
 			// it is sent. Off by default and free when off.
 			engine.reportRequestBudget(msgs)
@@ -1708,6 +1746,15 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 					} else {
 						recoveryWindow = max(recoveryWindow/2, llm.ContextWindowFloor())
 					}
+					if !engine.autoCompactAllowed() {
+						// Automatic compaction is off (palette toggle or the
+						// failure breaker): the overflow surfaces with the
+						// manual path named, instead of silently rewriting
+						// history or retrying into a wall.
+						debuglog.Logf("compaction: overflow recovery skipped — automatic compaction unavailable")
+						yield(nil, fmt.Errorf("%w — automatic compaction is off; /compact compacts now, or re-enable it from the Ctrl+K palette", err))
+						return
+					}
 					did, cerr := engine.runCompact(ctx, yield, 0, true, recoveryWindow)
 					if cerr == nil && did {
 						// Byte-scored progress gate (hermes #88960):
@@ -1722,7 +1769,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 						// halving recovery window cuts deeper on every
 						// attempt, so progress is structural.
 						before := llm.RequestBytes(msgs)
-						after := llm.RequestBytes(engine.session.BuildContext())
+						after := llm.RequestBytes(engine.applyMicroCompact(engine.session.BuildContext()))
 						if !statedLimit || before == 0 || after == 0 || after*20 < before*19 {
 							overflowStreak++
 							continue
@@ -2123,6 +2170,12 @@ func (engine *Engine) runCompact(
 	force bool,
 	window int,
 ) (did bool, err error) {
+	// Automatic compaction off (palette toggle) or the failure breaker
+	// tripped: scheduled compaction stays quiet. Manual force is the human
+	// override and is never gated.
+	if !force && !engine.autoCompactAllowed() {
+		return false, nil
+	}
 	// One compaction at a time: the post-turn auto path and a surface's
 	// ForceCompact race otherwise (see compactMu).
 	engine.compactMu.Lock()
@@ -2148,6 +2201,11 @@ func (engine *Engine) runCompact(
 		mode = compaction.ModeLLM
 	}
 	settings = settings.WithMode(mode)
+	// Offload the compacted region next to the session files so exact
+	// quotes stay reachable after the summary replaces them (offload.go).
+	if dir := engine.session.SessionDir(); dir != "" {
+		settings = settings.WithOffloadDir(dir)
+	}
 	if mode != compaction.ModeOff {
 		// Semantic boundary refinement (fail-open): when a decision model
 		// is configured, compaction asks it to move the cut to the nearest
@@ -2201,6 +2259,7 @@ func (engine *Engine) runCompact(
 	}
 	prep, err := compaction.PrepareCompact(ctx, engine.session.PathEntries(), settings)
 	if err != nil {
+		engine.noteCompactionFailure(err)
 		return false, err
 	}
 	if prep.FirstKeptEntryId == "" {
@@ -2231,12 +2290,16 @@ func (engine *Engine) runCompact(
 	comp, err := compaction.Compact(ctx, *prep, engine.client)
 	if err != nil {
 		_ = yield(session.CompactionComplete{ID: id, Failed: true}, nil)
+		engine.noteCompactionFailure(err)
 		return false, err
 	}
 	if err := engine.session.AppendCompaction(comp); err != nil {
 		_ = yield(session.CompactionComplete{ID: id, Failed: true}, nil)
+		engine.noteCompactionFailure(err)
 		return false, err
 	}
+	// The wall was passed: clear the failure counter.
+	engine.noteCompactionSuccess()
 	// Episodic store (Bet 06): the compaction summary — which already
 	// embeds the harness evidence record — becomes a retrievable
 	// episode row in the vault, keyed by this project's scope.
@@ -2269,6 +2332,64 @@ func (engine *Engine) runCompact(
 // ForceCompact just exposes the same machinery to outside callers.
 func (engine *Engine) ForceCompact(ctx context.Context, emit func(session.Event, error) bool) (bool, error) {
 	return engine.runCompact(ctx, emit, 0, true, 0)
+}
+
+// compactBreakerLimit is the number of consecutive compaction failures that
+// trips the automatic-compaction breaker (claude-code autoCompact.ts's
+// consecutiveFailures >= 3, re-derived for a1's paths).
+const compactBreakerLimit = 3
+
+// SetAutoCompactEnabled enables or disables every automatic compaction
+// path. The Ctrl+K palette toggles it; manual /compact is never gated.
+func (engine *Engine) SetAutoCompactEnabled(enabled bool) {
+	engine.autoCompactDisabled.Store(!enabled)
+}
+
+// AutoCompactEnabled reports whether automatic compaction is enabled.
+func (engine *Engine) AutoCompactEnabled() bool {
+	return !engine.autoCompactDisabled.Load()
+}
+
+// autoCompactAllowed reports whether an automatic compaction may run: the
+// toggle is on and the failure breaker has not tripped.
+func (engine *Engine) autoCompactAllowed() bool {
+	return engine.AutoCompactEnabled() && engine.compactFailures.Load() < compactBreakerLimit
+}
+
+// noteCompactionFailure records one failed compaction and trips the breaker
+// at the limit. The trip is named in the debug log: automatic compaction
+// going quiet deserves a trail, same discipline as the risk classifier.
+func (engine *Engine) noteCompactionFailure(err error) {
+	n := engine.compactFailures.Add(1)
+	debuglog.Logf("compaction: failure #%d: %v", n, err)
+	if n == compactBreakerLimit {
+		debuglog.Logf("compaction: breaker tripped after %d consecutive failures — automatic compaction disabled until a compaction succeeds", n)
+	}
+}
+
+// noteCompactionSuccess clears the failure counter: the wall was passed.
+func (engine *Engine) noteCompactionSuccess() {
+	engine.compactFailures.Store(0)
+}
+
+// wireRiskEscalator attaches the session-LLM risk escalator to the gate
+// when the gate shape carries the escalation seam (StaticGate, including
+// inside a SessionAllowGate wrapper). Called at construction and on every
+// SetPermission, so a mode-switch-rebuilt gate keeps the escalator.
+func (engine *Engine) wireRiskEscalator() {
+	if engine == nil || engine.client == nil {
+		return
+	}
+	wireRiskEscalatorOnGate(engine.gate, engine.NewRiskEscalator())
+}
+
+func wireRiskEscalatorOnGate(gate permission.Gate, clf permission.BashRiskClassifier) {
+	switch g := gate.(type) {
+	case *permission.StaticGate:
+		g.SetRiskEscalator(clf)
+	case *permission.SessionAllowGate:
+		wireRiskEscalatorOnGate(g.Inner, clf)
+	}
 }
 
 // streamTurn runs one assistant stream. On success it returns the final

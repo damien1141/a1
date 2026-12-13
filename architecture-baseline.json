@@ -1,0 +1,8 @@
+{
+  "generated": "2026-12-13T01:09:06.985125125Z",
+  "note": "util/image carries image parsing shared with llm providers; the util-\u003ellm edge and the llm\u003c-\u003eutil cycle it forms are accepted debt — fix by moving util/image under llm (or breaking the edge). Frozen 2026-12-13 at archpolicy adoption.",
+  "fingerprints": [
+    "cycle|llm\u003c-util\u003c-llm",
+    "requires|util|llm"
+  ]
+}

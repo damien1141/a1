@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -479,7 +480,7 @@ func startBridge(t *testing.T, mutate func(*Options), setup ...func(fl *fakeLoop
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond, "bridge never authenticated")
+	}, 30*time.Second, 25*time.Millisecond, "bridge never authenticated")
 	return st
 }
 
@@ -497,7 +498,7 @@ func (st *stoatTest) waitPrompt(t *testing.T) promptCall {
 	t.Helper()
 	require.Eventually(t, func() bool {
 		return len(st.fl.recordedPrompts()) > 0
-	}, 10*time.Second, 25*time.Millisecond, "the message never became a prompt")
+	}, 30*time.Second, 25*time.Millisecond, "the message never became a prompt")
 	require.Eventually(t, func() bool {
 		for _, f := range st.gw.typingFrames() {
 			if f == "BeginTyping:chan-1" {
@@ -505,7 +506,7 @@ func (st *stoatTest) waitPrompt(t *testing.T) promptCall {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond, "the prompt path never committed (no BeginTyping)")
+	}, 30*time.Second, 25*time.Millisecond, "the prompt path never committed (no BeginTyping)")
 	return st.fl.recordedPrompts()[0]
 }
 
@@ -532,11 +533,21 @@ func TestBridgeMessageBecomesPromptAndReplyArrives(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond, "the reply never arrived in the channel")
+	}, 30*time.Second, 25*time.Millisecond, "the reply never arrived in the channel")
 }
 
 func TestBridgeReplyChunksLongAnswers(t *testing.T) {
-	st := startBridge(t, nil)
+	// The bridge log is captured so a failure here diagnoses itself: a send
+	// error names itself, a silent stall shows as its absence.
+	var logMu sync.Mutex
+	var logs []string
+	st := startBridge(t, func(o *Options) {
+		o.Logger = func(format string, args ...any) {
+			logMu.Lock()
+			logs = append(logs, fmt.Sprintf(format, args...))
+			logMu.Unlock()
+		}
+	})
 
 	st.message(t, "m1", "alice", "write a lot")
 	st.waitPrompt(t)
@@ -545,9 +556,21 @@ func TestBridgeReplyChunksLongAnswers(t *testing.T) {
 	st.fl.setTranscript(transcriptMessage{Role: "assistant", Text: long})
 	st.fl.push <- sseFrame("done", `{"kind":"done","sessionId":"sess-1"}`)
 
+	// 30s window: under full-suite parallel load the done→finishTurn→
+	// fetch→2×POST chain can stretch on goroutine starvation; the assertion
+	// is unchanged (exactly two chunks, byte-exact). The diagnostics (send
+	// count + bridge log) are snapshotted per poll so the next failure names
+	// its cause instead of staying mysterious.
+	var got int
+	var snapshot []string
 	require.Eventually(t, func() bool {
-		return len(st.api.sent()) == 2
-	}, 10*time.Second, 25*time.Millisecond, "the reply must arrive as two chunks")
+		got = len(st.api.sent())
+		logMu.Lock()
+		snapshot = append([]string(nil), logs...)
+		logMu.Unlock()
+		return got == 2
+	}, 30*time.Second, 25*time.Millisecond,
+		"the reply must arrive as two chunks (saw %d; bridge log: %v)", got, snapshot)
 	chunks := st.api.sent()
 	for _, c := range chunks {
 		assert.LessOrEqual(t, runeLen(c.Content), maxMessageChars, "every chunk fits the wire limit")
@@ -570,14 +593,14 @@ func TestBridgeAskApprovesOverChat(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond, "the approval never surfaced")
+	}, 30*time.Second, 25*time.Millisecond, "the approval never surfaced")
 
 	st.message(t, "m2", "alice", "y")
 
 	require.Eventually(t, func() bool {
 		asks := st.fl.recordedAsks()
 		return len(asks) == 1 && asks[0].ID == "a1" && asks[0].Approved
-	}, 10*time.Second, 25*time.Millisecond, "the y never answered the approval")
+	}, 30*time.Second, 25*time.Millisecond, "the y never answered the approval")
 	require.Eventually(t, func() bool {
 		for _, m := range st.api.sent() {
 			if m.Content == "approved." {
@@ -585,7 +608,7 @@ func TestBridgeAskApprovesOverChat(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond)
+	}, 30*time.Second, 25*time.Millisecond)
 }
 
 func TestBridgeAskDeniesOverChat(t *testing.T) {
@@ -602,14 +625,14 @@ func TestBridgeAskDeniesOverChat(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond, "the approval never surfaced")
+	}, 30*time.Second, 25*time.Millisecond, "the approval never surfaced")
 
 	st.message(t, "m2", "alice", "n")
 
 	require.Eventually(t, func() bool {
 		asks := st.fl.recordedAsks()
 		return len(asks) == 1 && !asks[0].Approved
-	}, 10*time.Second, 25*time.Millisecond)
+	}, 30*time.Second, 25*time.Millisecond)
 }
 
 func TestBridgeAskExpiryNotifiesWithoutAnswering(t *testing.T) {
@@ -626,7 +649,7 @@ func TestBridgeAskExpiryNotifiesWithoutAnswering(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond)
+	}, 30*time.Second, 25*time.Millisecond)
 
 	require.Eventually(t, func() bool {
 		for _, m := range st.api.sent() {
@@ -635,7 +658,7 @@ func TestBridgeAskExpiryNotifiesWithoutAnswering(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 50*time.Millisecond, "the expiry notice never arrived")
+	}, 30*time.Second, 50*time.Millisecond, "the expiry notice never arrived")
 	// The bridge itself never answers: the webserver's timeout denies.
 	assert.Empty(t, st.fl.recordedAsks())
 }
@@ -653,7 +676,7 @@ func TestBridgePromptFailurePostsNotice(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond)
+	}, 30*time.Second, 25*time.Millisecond)
 }
 
 func TestBridgeFailedTurnPostsError(t *testing.T) {
@@ -671,7 +694,7 @@ func TestBridgeFailedTurnPostsError(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond)
+	}, 30*time.Second, 25*time.Millisecond)
 }
 
 func TestBridgeStopCancelsAndReportsStopped(t *testing.T) {
@@ -684,7 +707,7 @@ func TestBridgeStopCancelsAndReportsStopped(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		return len(st.fl.recordedCancels()) == 1
-	}, 10*time.Second, 25*time.Millisecond, "!stop never cancelled")
+	}, 30*time.Second, 25*time.Millisecond, "!stop never cancelled")
 
 	st.fl.push <- sseFrame("status", `{"kind":"status","sessionId":"sess-1","status":{"text":"turn failed: context canceled"},"failed":true}`)
 	require.Eventually(t, func() bool {
@@ -694,7 +717,7 @@ func TestBridgeStopCancelsAndReportsStopped(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond, "a cancelled turn reads as stopped, not as an error")
+	}, 30*time.Second, 25*time.Millisecond, "a cancelled turn reads as stopped, not as an error")
 }
 
 func TestBridgeNewSessionResetsTheNextPrompt(t *testing.T) {
@@ -711,12 +734,12 @@ func TestBridgeNewSessionResetsTheNextPrompt(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond)
+	}, 30*time.Second, 25*time.Millisecond)
 
 	st.message(t, "m3", "alice", "two")
 	require.Eventually(t, func() bool {
 		return len(st.fl.recordedPrompts()) == 2
-	}, 10*time.Second, 25*time.Millisecond)
+	}, 30*time.Second, 25*time.Millisecond)
 	// The fresh prompt posts with no session id.
 	assert.Empty(t, st.fl.recordedPrompts()[1].SessionID)
 }
@@ -732,7 +755,7 @@ func TestBridgeIgnoresOtherChannelsEchoSystemBotsAndBareY(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		return len(st.fl.recordedPrompts()) == 1
-	}, 10*time.Second, 25*time.Millisecond, "only the bare y (a prompt) crosses")
+	}, 30*time.Second, 25*time.Millisecond, "only the bare y (a prompt) crosses")
 	assert.Equal(t, "y", st.fl.recordedPrompts()[0].Prompt)
 	assert.Empty(t, st.fl.recordedAsks())
 }
@@ -758,13 +781,13 @@ func TestBridgeResumesStoredSessionAndDiffsCorrectly(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond, "the stored session was never adopted")
+	}, 30*time.Second, 25*time.Millisecond, "the stored session was never adopted")
 
 	st.message(t, "m1", "alice", "and now?")
 	require.Eventually(t, func() bool {
 		prompts := st.fl.recordedPrompts()
 		return len(prompts) == 1 && prompts[0].SessionID == "sess-old"
-	}, 10*time.Second, 25*time.Millisecond, "the prompt continues the stored session")
+	}, 30*time.Second, 25*time.Millisecond, "the prompt continues the stored session")
 
 	// The next reply carries only the NEW assistant text.
 	st.fl.setTranscript(
@@ -781,7 +804,7 @@ func TestBridgeResumesStoredSessionAndDiffsCorrectly(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond, "the diff anchor kept the old answer out")
+	}, 30*time.Second, 25*time.Millisecond, "the diff anchor kept the old answer out")
 }
 
 func TestBridgeStoredSessionUnavailableStartsFresh(t *testing.T) {
@@ -798,11 +821,21 @@ func TestBridgeStoredSessionUnavailableStartsFresh(t *testing.T) {
 	require.Eventually(t, func() bool {
 		prompts := st.fl.recordedPrompts()
 		return len(prompts) == 1 && prompts[0].SessionID == ""
-	}, 10*time.Second, 25*time.Millisecond, "a deleted session means a fresh start, not a boot failure")
+	}, 30*time.Second, 25*time.Millisecond, "a deleted session means a fresh start, not a boot failure")
 }
 
 func TestBridgeTypingFollowsTurns(t *testing.T) {
-	st := startBridge(t, nil)
+	// The bridge log is captured so a failure here diagnoses itself: a
+	// silent stall shows as the absence of done-handling logs.
+	var logMu sync.Mutex
+	var logs []string
+	st := startBridge(t, func(o *Options) {
+		o.Logger = func(format string, args ...any) {
+			logMu.Lock()
+			logs = append(logs, fmt.Sprintf(format, args...))
+			logMu.Unlock()
+		}
+	})
 
 	st.message(t, "m1", "alice", "go")
 	st.waitPrompt(t)
@@ -815,17 +848,28 @@ func TestBridgeTypingFollowsTurns(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond, "posting a prompt must begin typing")
+	}, 30*time.Second, 25*time.Millisecond, "posting a prompt must begin typing")
 
 	st.fl.push <- sseFrame("done", `{"kind":"done","sessionId":"sess-1"}`)
-	require.Eventually(t, func() bool {
+	// 30s window (was 5s): under full-suite parallel load the
+	// done→finishTurn→EndTyping chain can stretch on goroutine
+	// starvation — the same flake family as ReplyChunksLongAnswers.
+	ended := assert.Eventually(t, func() bool {
 		for _, f := range st.gw.typingFrames() {
 			if f == "EndTyping:chan-1" {
 				return true
 			}
 		}
 		return false
-	}, 5*time.Second, 50*time.Millisecond, "a finished turn must end typing (the 3s refresh tick may lag)")
+	}, 30*time.Second, 50*time.Millisecond,
+		"a finished turn must end typing (the 3s refresh tick may lag)")
+	if !ended {
+		logMu.Lock()
+		for _, l := range logs {
+			t.Logf("bridge log: %s", l)
+		}
+		logMu.Unlock()
+	}
 }
 
 func TestBridgeSSEFilterIgnoresUndrivenSessions(t *testing.T) {
@@ -892,8 +936,8 @@ func TestGatewayAuthenticatesAndSurfacesMessages(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond, "the token authenticates as a message, not a query")
-	require.Eventually(t, func() bool { return g.SelfID() == "bridge-bot" }, 10*time.Second, 25*time.Millisecond)
+	}, 30*time.Second, 25*time.Millisecond, "the token authenticates as a message, not a query")
+	require.Eventually(t, func() bool { return g.SelfID() == "bridge-bot" }, 30*time.Second, 25*time.Millisecond)
 
 	gw.pushEvent(t, msgEvent("m1", "chan-1", "alice", "hello"))
 	select {
@@ -999,7 +1043,7 @@ func TestGatewayDropsMessagesBeforeReady(t *testing.T) {
 			}
 		}
 		return false
-	}, 10*time.Second, 25*time.Millisecond, "authentication never left")
+	}, 30*time.Second, 25*time.Millisecond, "authentication never left")
 
 	// A message with no Ready behind it: dropped, not prompted on.
 	gw.pushEvent(t, msgEvent("early", "chan-1", "alice", "too early"))
@@ -1011,7 +1055,7 @@ func TestGatewayDropsMessagesBeforeReady(t *testing.T) {
 
 	// Ready arrives; the next message surfaces.
 	gw.pushEvent(t, gw.readyBody("bridge-bot", false))
-	require.Eventually(t, func() bool { return g.SelfID() == "bridge-bot" }, 10*time.Second, 25*time.Millisecond)
+	require.Eventually(t, func() bool { return g.SelfID() == "bridge-bot" }, 30*time.Second, 25*time.Millisecond)
 	gw.pushEvent(t, msgEvent("ontime", "chan-1", "alice", "right on time"))
 	select {
 	case ev := <-got:

@@ -521,6 +521,21 @@ export async function saveTheme(theme: 'light' | 'dark' | 'system'): Promise<{ t
   return res.json();
 }
 
+// savePalette writes the web UI's palette choice to web.palette in config.yaml
+// (PUT /api/palette): "frosted" is the Dark Frosted glassmorphism palette,
+// "classic" clears the key (the default warm paper/charcoal themes). The
+// server stamps the choice onto the served page's <html> tag (data-palette),
+// so it reaches every browser and the /settings config screen.
+export async function savePalette(palette: 'classic' | 'frosted'): Promise<{ palette: string }> {
+  const res = await fetch('/api/palette', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ palette }),
+  });
+  if (!res.ok) throw new Error(await parseErrorBody(res));
+  return res.json();
+}
+
 // ---- personal data (dashboard widgets) ----
 
 // PersonalStatus is the one ungated personal endpoint: the master switch

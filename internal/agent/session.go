@@ -424,6 +424,11 @@ func (s *Session) BuildContext() []llm.Message {
 		case session.EntryMessage:
 			m := entry.(session.SessionMessageEntry)
 			msgs = append(msgs, m.Message)
+			// Crash-window repair: an assistant message whose tool calls
+			// never got their results would send history the provider
+			// rejects. Emit synthetic results right after the dangling
+			// assistant; the tree is never mutated. See interrupt_repair.go.
+			msgs = appendInterruptedRepairs(msgs, entries, m.Message)
 		}
 	}
 	s.contextCache = msgs

@@ -358,6 +358,7 @@ func (s *Server) routes() http.Handler {
 	// Persona registry: the PersonaManager's contract. Backed by the same
 	// persona.Store the agent session reads from, so a switch through the
 	// web GUI takes effect on the next turn — same as the TUI palette.
+	mux.HandleFunc("PUT /api/palette", s.guard(s.handleSetPalette))
 	mux.HandleFunc("GET /api/personas", s.handleListPersonas)
 	mux.HandleFunc("POST /api/personas", s.guard(s.handleCreatePersona))
 	mux.HandleFunc("PUT /api/personas/{id}", s.guard(s.handleUpdatePersona))
@@ -559,7 +560,11 @@ func (s *Server) liveFor(sessionID string) (*liveEngine, error) {
 	// applying under the lock would self-deadlock.
 	activePersona := ""
 	if s.personaStore != nil {
-		if p, err := s.personaStore.ActivePersona(); err == nil {
+		// Per-directory persona memory wins over the global registry:
+		// loading into a directory brings back the persona last used
+		// there (the girlfriend stays in her directory, the workhorse
+		// in his).
+		if p, err := s.activePersonaForDir(); err == nil {
 			activePersona = p.ID
 		}
 	}

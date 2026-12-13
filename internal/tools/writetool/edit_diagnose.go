@@ -174,6 +174,28 @@ func ambiguityReport(fileStr, oldStr, path string, count int) string {
 	return b.String()
 }
 
+// regexAmbiguityReport lists where a pattern matched more than once, with
+// the same "narrow it or pass replace_all" guidance the literal report gives.
+func regexAmbiguityReport(fileStr, path string, matches [][]int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "regex matches %d times in %s. Narrow the pattern (add surrounding "+
+		"text) to make it unique, or pass \"replace_all\": true to replace every match.\n\nMatch locations:\n", len(matches), path)
+	lines := strings.Split(fileStr, "\n")
+	for i, m := range matches {
+		if i >= 5 {
+			fmt.Fprintf(&b, "  … and %d more\n", len(matches)-i)
+			break
+		}
+		line := 1 + strings.Count(fileStr[:m[0]], "\n")
+		text := ""
+		if line-1 < len(lines) {
+			text = strings.TrimSpace(lines[line-1])
+		}
+		fmt.Fprintf(&b, "  line %d: %s\n", line, clipLine(text, 120))
+	}
+	return b.String()
+}
+
 // clipLine shortens one line for a diagnostic, rune-safe.
 func clipLine(s string, max int) string {
 	r := []rune(s)

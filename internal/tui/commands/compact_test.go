@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/damien1141/a1/internal/components/palette"
 	"github.com/damien1141/a1/internal/components/toast"
 	"github.com/damien1141/a1/internal/tui/commands"
 	"github.com/damien1141/a1/internal/tui/controller"
@@ -124,4 +126,46 @@ func TestCompactCommands_DispatchSlash(t *testing.T) {
 	assert.True(t, ok, "/compact must dispatch")
 	published := drainToasts(t, bus)
 	assert.NotEmpty(t, published, "dispatching /compact must publish a toast")
+}
+
+// TestAutoCompactPaletteToggle verifies the Ctrl+K toggle: it flips the
+// engine flag through the injected seam and toasts the new state. The label
+// is state-free by design (the palette list is not rebuilt on every open),
+// so the toast is the only state report.
+func TestAutoCompactPaletteToggle(t *testing.T) {
+	bus := controller.NewBus(nil)
+	state := true
+	var flips []bool
+	c := &commands.CompactCommands{
+		Bus:            bus,
+		AutoCompact:    func() bool { return state },
+		SetAutoCompact: func(on bool) { state = on; flips = append(flips, on) },
+	}
+	r := commands.NewCommandRegistry()
+	c.Register(r)
+
+	toggle := commandsPaletteEntry(t, r, "autocompact")
+	toggle.Run()
+	require.Equal(t, []bool{false}, flips, "first flip turns auto-compaction off")
+	toasts := drainToasts(t, bus)
+	require.Len(t, toasts, 1)
+	require.Contains(t, toasts[0].Message, "off")
+
+	toggle.Run()
+	require.Equal(t, []bool{false, true}, flips, "second flip turns it back on")
+	toasts = drainToasts(t, bus)
+	require.Len(t, toasts, 1)
+	require.Contains(t, toasts[0].Message, "on")
+}
+
+// commandsPaletteEntry pulls one palette command out of the registry by ID.
+func commandsPaletteEntry(t *testing.T, r *commands.CommandRegistry, id string) palette.PaletteCommand {
+	t.Helper()
+	for _, p := range r.BuildPalette(nil) {
+		if p.ID == id {
+			return p
+		}
+	}
+	t.Fatalf("palette command %q not found", id)
+	return palette.PaletteCommand{}
 }

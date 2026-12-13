@@ -1,0 +1,58 @@
+# architecture-policy.yaml — module boundaries for a1, enforced by
+# `a1 archpolicy check` (internal/archpolicy). Shape ported from ZCode's
+# architecture-policy.yaml + scripts/architecture/; a1's version is
+# deliberately coarse: modules are package families, `requires` lists the
+# module IDs whose packages this module may import, and
+# architecture-baseline.json freezes accepted debt so the gate only fails on
+# NEW breaches.
+#
+# Workflow: edit this file → `a1 archpolicy check` (lists new breaches) →
+# fix the code, or freeze accepted debt with
+# `a1 archpolicy adopt --note "..."`. `a1 archpolicy context <path>` answers
+# "what module owns this, and what may depend on it?".
+#
+# The layering below is the observed import graph at adoption time
+# (2026-12-13): agent is the hub, tui/webserver sit on top, tools sits
+# between agent and the foundations. The ONE deliberate exception is
+# util→llm (util/image carries image parsing shared with llm providers),
+# which also forms the llm↔util cycle — both frozen in the baseline as debt
+# to fix (candidate: move util/image under llm).
+#
+# Packages outside every declared root are unmanaged (not checked); add a
+# module to bring a package family under enforcement.
+modules:
+  - id: util
+    roots: [internal/util]
+    requires: [] # debt: util/image -> llm (cycle), see baseline
+
+  - id: debuglog
+    roots: [internal/debuglog]
+    requires: []
+
+  - id: llm
+    roots: [internal/llm]
+    requires: [debuglog, util]
+
+  - id: session
+    roots: [internal/session]
+    requires: [debuglog, llm, util]
+
+  - id: permission
+    roots: [internal/permission]
+    requires: [debuglog, llm]
+
+  - id: tools
+    roots: [internal/tools]
+    requires: [debuglog, llm, permission, session, util]
+
+  - id: agent
+    roots: [internal/agent]
+    requires: [debuglog, llm, permission, session, tools, util]
+
+  - id: tui
+    roots: [internal/tui]
+    requires: [agent, debuglog, llm, permission, session, tools, util, webserver]
+
+  - id: webserver
+    roots: [internal/webserver]
+    requires: [agent, debuglog, llm, permission, session, tools, util]

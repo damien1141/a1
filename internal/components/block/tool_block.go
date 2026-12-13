@@ -9,6 +9,7 @@ import (
 	"github.com/damien1141/a1/internal/components"
 	"github.com/damien1141/a1/internal/components/chrome"
 	"github.com/damien1141/a1/internal/components/status"
+	"github.com/damien1141/a1/internal/util"
 )
 
 // ToolBlock renders a generic tool_use row: status glyph, name,
@@ -29,6 +30,15 @@ type ToolBlock struct {
 	OnToggle func(expanded bool)
 
 	titleH int
+
+	// Memoized display-time escaping (see Draw). Raw Output/Error remain
+	// the source of truth for CopyText.
+	escaped       bool
+	escapedOutput string
+
+	diffChecked  bool
+	diffIsDiff   bool
+	escapedError string
 }
 
 func (toolBlock *ToolBlock) theme() components.Theme {
@@ -144,23 +154,40 @@ func (toolBlock *ToolBlock) Draw(ctx components.DrawContext) components.Surface 
 	titleLines := components.WrapSpans(spans, w, ctx.Method)
 	toolBlock.titleH = len(titleLines)
 
+	// Display-time control-char escaping: raw tool output (bash bodies in
+	// particular) can carry ESC/CR/NUL that would repaint the screen, hide
+	// lines, or swallow glyphs. Escaped once per block instance (Draw runs
+	// on every repaint); CopyText stays raw — stored/copied text is the
+	// source of truth. See util.EscapeControlChars.
+	if !toolBlock.escaped {
+		toolBlock.escapedOutput = util.EscapeControlChars(toolBlock.Output)
+		toolBlock.escapedError = util.EscapeControlChars(toolBlock.Error)
+		toolBlock.escaped = true
+	}
+
 	var bodyLines []components.RichLine
 	if toolBlock.Expanded && toolBlock.hasBody() {
 		bodyW := w
 		if bodyW > 2 {
 			bodyW -= 2
 		}
-		if err := strings.TrimSpace(toolBlock.Error); err != "" {
+		if err := strings.TrimSpace(toolBlock.escapedError); err != "" {
 			bodyLines = append(bodyLines, components.WrapSpans([]components.Span{
 				{Text: "Error: " + err, Style: th.Destructive},
 			}, bodyW, ctx.Method)...)
 		}
-		if out := strings.TrimSpace(toolBlock.Output); out != "" {
-			fg := th.Foreground
-			fg.Dim = true
-			bodyLines = append(bodyLines, components.WrapSpans([]components.Span{
-				{Text: out, Style: fg},
-			}, bodyW, ctx.Method)...)
+		if out := strings.TrimSpace(toolBlock.escapedOutput); out != "" {
+			if toolBlock.detectDiff() {
+				// Diff-shaped output gets line-styled rendering
+				// (Crush #11) instead of a flat dim dump.
+				bodyLines = append(bodyLines, renderDiffBody(out, th, bodyW, ctx.Method)...)
+			} else {
+				fg := th.Foreground
+				fg.Dim = true
+				bodyLines = append(bodyLines, components.WrapSpans([]components.Span{
+					{Text: out, Style: fg},
+				}, bodyW, ctx.Method)...)
+			}
 		}
 	}
 

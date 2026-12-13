@@ -58,7 +58,9 @@ func TestConsultAuthorityLogsRuling(t *testing.T) {
 		return Allow, "ok:" + callHash
 	})
 
-	req := Request{Tool: "bash", Action: ActionBash, Command: "whoami"}
+	// An ambiguous command (not read-only, not listed): Check must fold it to
+	// Ask so the authority flow below has something to rule on.
+	req := Request{Tool: "bash", Action: ActionBash, Command: "weird-tool --flag"}
 	dec, reason := g.Check(t.Context(), req)
 	assert.Equal(t, Ask, dec)
 

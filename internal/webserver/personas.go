@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/damien1141/a1/internal/debuglog"
 	"io"
 	"net/http"
 	"os"
@@ -227,13 +228,31 @@ func (s *Server) handleGetActivePersona(w http.ResponseWriter, r *http.Request) 
 		writeStatus(w, http.StatusInternalServerError, "persona store not configured")
 		return
 	}
-	p, err := s.personaStore.ActivePersona()
+	// Per-directory persona memory wins: this directory's last-used
+	// persona is who this directory is actually talking to. A record
+	// pointing at a deleted persona falls back to the global active.
+	p, err := s.activePersonaForDir()
 	if err != nil {
 		writeStatus(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	active, _ := s.personaStore.Active()
 	writeJSON(w, http.StatusOK, toDTO(p, active, 0))
+}
+
+// activePersonaForDir resolves the persona a directory is talking to:
+// the per-directory record first (if it still names an existing
+// persona), then the global registry's active.
+func (s *Server) activePersonaForDir() (persona.Persona, error) {
+	if s.proj != nil {
+		if id, ok := s.personaStore.DirActiveGet(s.proj.Root()); ok {
+			if p, err := s.personaStore.Get(id); err == nil {
+				return p, nil
+			}
+			// Stale record (persona deleted): fall through to global.
+		}
+	}
+	return s.personaStore.ActivePersona()
 }
 
 // handleCreatePersona creates a new persona and activates it. Body:
@@ -260,6 +279,15 @@ func (s *Server) handleCreatePersona(w http.ResponseWriter, r *http.Request) {
 		}
 		writeStatus(w, status, err.Error())
 		return
+	}
+	// Creating a persona activates it, so it is recorded for this
+	// directory just like an explicit switch (per-directory persona
+	// memory): the first conversation in a directory already knows
+	// who it is talking to.
+	if s.proj != nil {
+		if err := s.personaStore.DirActiveSet(s.proj.Root(), p.ID); err != nil {
+			debuglog.Logf("persona: dir-active record failed: %v", err)
+		}
 	}
 	// CreateInput ACTIVATES the new persona, and a persona switch
 	// re-owns the defaults: clear the per-run manual model knob so the
@@ -468,6 +496,14 @@ func (s *Server) handleSetActivePersona(w http.ResponseWriter, r *http.Request) 
 		}
 		writeStatus(w, status, err.Error())
 		return
+	}
+	// Per-directory persona memory: record the switch for this working
+	// directory so loading into it later brings this persona back. The
+	// record is best-effort — the switch itself already succeeded.
+	if s.proj != nil {
+		if err := s.personaStore.DirActiveSet(s.proj.Root(), req.ID); err != nil {
+			debuglog.Logf("persona: dir-active record failed: %v", err)
+		}
 	}
 	// Propagate the switch to every live engine's session so the next turn
 	// reflects the new personality and memory bank, mirror it into the

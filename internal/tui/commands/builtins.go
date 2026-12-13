@@ -105,8 +105,10 @@ func NewBuiltinRegistry(
 		},
 	}
 	compactCmd := &CompactCommands{
-		Bus:  bus,
-		Ctrl: ctrl,
+		Bus:            bus,
+		Ctrl:           ctrl,
+		AutoCompact:    ctrl.AutoCompact,
+		SetAutoCompact: ctrl.SetAutoCompact,
 	}
 
 	sessions.Register(r)

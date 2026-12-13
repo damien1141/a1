@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -116,7 +117,7 @@ func init() {
 	evalReplayCommand.Run = runEvalReplay
 	evalGoldenCommand.Run = runEvalGolden
 	evalHistoryCommand.Run = runEvalHistory
-	evalCommand.Add(&evalReplayCommand, &evalGoldenCommand, &evalHistoryCommand)
+	evalCommand.Add(&evalReplayCommand, &evalGoldenCommand, &evalHistoryCommand, &evalAdherenceCommand)
 }
 
 // runEval is the offline scorer: sessions + evidence receipts in, metrics
@@ -325,4 +326,133 @@ func truncateID(id string) string {
 		return id[:16] + "…"
 	}
 	return id
+}
+
+// evalAdherenceCommand drives the two-arm lift harness (Turnstone #4).
+var evalAdherenceCommand = cli.Command{
+	Name: "adherence",
+	Desc: "skill-adherence two-arm lift harness (--demo runs built-in cases)",
+	Long: `a1 eval adherence --demo            built-in cases, scripted runner
+a1 eval adherence --cases FILE      validate a case file (engine runner: follow-up)
+a1 eval adherence --demo --runs N   runs per arm (default 3)
+
+Each case runs N times WITH the skill (treatment) and N WITHOUT
+(control); lift = treatment_rate - control_rate. Scoring is the
+deterministic tool-log scorer — no judge. The engine runner (real model,
+skill injection via the engine's PendingSkills option) is a documented
+follow-up; --demo exercises the harness hermetically.`,
+	Flags: []cli.Flag{
+		cli.Bool("demo", "", "run the built-in demo cases with the scripted runner"),
+		cli.String("cases", "", "case file (JSON array of skill-adherence cases)", ""),
+		cli.String("runs", "", "runs per arm (default 3)", ""),
+	},
+	Run: runAdherence,
+}
+
+func runAdherence(_ []string, flags cli.Flags) error {
+	runs := 3
+	if r := flags.String("runs"); r != "" {
+		n, err := strconv.Atoi(r)
+		if err != nil || n <= 0 {
+			return fmt.Errorf("invalid --runs %q", r)
+		}
+		runs = n
+	}
+
+	if flags.String("cases") != "" {
+		data, err := os.ReadFile(flags.String("cases"))
+		if err != nil {
+			return fmt.Errorf("read cases: %w", err)
+		}
+		var cases []eval.SkillAdherenceCase
+		if err := json.Unmarshal(data, &cases); err != nil {
+			return fmt.Errorf("parse cases: %w", err)
+		}
+		for _, c := range cases {
+			if err := eval.ValidateCase(c); err != nil {
+				return fmt.Errorf("case validation failed: %w", err)
+			}
+		}
+		fmt.Printf("loaded %d valid case(s).\n", len(cases))
+		fmt.Printf("the engine runner (real model + skill injection via PendingSkills) is a documented follow-up;\n")
+		fmt.Printf("use --demo to exercise the harness hermetically with the scripted runner.\n")
+		return nil
+	}
+
+	if !flags.Bool("demo") {
+		return fmt.Errorf("choose a mode: --demo (built-in cases, scripted runner) or --cases FILE")
+	}
+
+	report, err := eval.RunArms(context.Background(), demoAdherenceCases(),
+		eval.ArmConfig{RunsPerArm: runs}, demoAdherenceRunner())
+	if err != nil {
+		return err
+	}
+	for _, c := range report.Cases {
+		variants := map[string]bool{}
+		for _, r := range c.Treatment {
+			if r.PromptVariant != "" {
+				variants[r.PromptVariant] = true
+			}
+		}
+		note := ""
+		if len(variants) > 1 {
+			note = fmt.Sprintf(" (%d prompt variants sampled)", len(variants))
+		}
+		fmt.Printf("%-20s treatment=%.0f%% control=%.0f%% lift=%+.2f%s\n",
+			c.CaseID, c.TreatmentRate*100, c.ControlRate*100, c.Lift, note)
+	}
+	fmt.Printf("\nmean lift: %+.2f (scripted runner; treatment follows the skill, control ignores it)\n", report.MeanLift)
+	return nil
+}
+
+// demoAdherenceCases / demoAdherenceRunner: the built-in demo — three
+// classic skill shapes; the scripted treatment arm complies, the control
+// arm doesn't, so the lift is visible end-to-end.
+func demoAdherenceCases() []eval.SkillAdherenceCase {
+	return []eval.SkillAdherenceCase{
+		{ID: "search-first", MatchMode: eval.MatchOrderedSubset,
+			ExpectedActions: []eval.ExpectedAction{{Tool: "search"}}},
+		{ID: "read-before-edit", MatchMode: eval.MatchOrderedSubset,
+			ExpectedActions: []eval.ExpectedAction{{Tool: "read"}, {Tool: "edit"}}},
+		{ID: "verify-after-change", MatchMode: eval.MatchOrderedSubset,
+			ExpectedActions: []eval.ExpectedAction{
+				{Tool: "edit"},
+				{Tool: "bash", ArgsPattern: map[string]string{"command": `go (build|test|vet)`}},
+			},
+			// Hygiene extras (Turnstone #12): a write to the wrong file is
+			// forbidden, and the answer must mention the build passing.
+			ForbiddenActions: []eval.ExpectedAction{
+				{Tool: "bash", ArgsPattern: map[string]string{"command": `rm -rf`}},
+			},
+			ExpectedContent: []string{`build (passed|ok)`},
+			PromptVariants: []string{
+				"Change the greeting in cmd/main.go and make sure nothing broke.",
+				"Update the greeting string in cmd/main.go, then verify the build.",
+			},
+		},
+	}
+}
+
+func demoAdherenceRunner() eval.ScriptedRunner {
+	return eval.ScriptedRunner{Outcomes: map[string]map[eval.Arm]eval.RunResult{
+		"search-first": {
+			eval.ArmTreatment: {Log: []eval.ToolCall{{Tool: "search", Args: map[string]any{"query": "jwt"}}}},
+			eval.ArmControl:   {Log: []eval.ToolCall{{Tool: "read"}}},
+		},
+		"read-before-edit": {
+			eval.ArmTreatment: {Log: []eval.ToolCall{{Tool: "read"}, {Tool: "edit"}}},
+			eval.ArmControl:   {Log: []eval.ToolCall{{Tool: "edit"}}},
+		},
+		"verify-after-change": {
+			eval.ArmTreatment: {
+				Log:          []eval.ToolCall{{Tool: "edit"}, {Tool: "bash", Args: map[string]any{"command": "go build ./..."}}},
+				FinalContent: "Done — build passed, no breakage.",
+			},
+			eval.ArmControl: {
+				Log:          []eval.ToolCall{{Tool: "edit"}},
+				FinalContent: "Changed it.",
+			},
+		},
+	}}
 }

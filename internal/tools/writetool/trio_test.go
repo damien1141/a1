@@ -67,8 +67,9 @@ func naiveSplice(s, old, new string) string {
 }
 
 // oracle: naive reference implementation in this test — the edit contract
-// (normalize line endings, replace the single unique occurrence) re-derived
-// with strings.Index slice splicing, verified on disk via os.ReadFile.
+// (normalize line endings for matching, replace the single unique occurrence,
+// restore the file's dominant line endings on write) re-derived with
+// strings.Index slice splicing, verified on disk via os.ReadFile.
 func TestRunEdit_Splice_Differential(t *testing.T) {
 	dir := t.TempDir()
 	tool := EditTool()
@@ -99,6 +100,9 @@ func TestRunEdit_Splice_Differential(t *testing.T) {
 			require.NoError(t, err)
 
 			want := naiveSplice(naiveNormalize(tc.original), naiveNormalize(tc.oldStr), naiveNormalize(tc.newStr))
+			if ending := dominantLineEnding(tc.original); ending != "\n" {
+				want = strings.ReplaceAll(want, "\n", ending)
+			}
 			got, err := os.ReadFile(path)
 			require.NoError(t, err)
 			assert.Equal(t, want, string(got))

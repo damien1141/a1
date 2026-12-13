@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'preact/hooks';
 import { Modal } from './Modal';
 import * as api from '../api';
-import { ThemeSegmented } from './ThemeToggle';
+import { ThemeSegmented , PaletteSegmented } from './ThemeToggle';
 import { Loader, GitBranch, FileCode, Camera, Shield, Brain, Sparkles, Boxes, Check, X, ChevronRight, Search, Palette } from "lucide-preact";
 
 // =============================================================================
@@ -859,6 +859,9 @@ export function SettingsPanel({ onClose }: SettingsProps) {
 
           <SettingsSection label="Appearance" icon={<Palette size={12} />}>
             <ThemeSegmented />
+            <div class="mt-3">
+              <PaletteSegmented />
+            </div>
           </SettingsSection>
         </div>
       )}

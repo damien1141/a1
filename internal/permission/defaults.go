@@ -1,7 +1,12 @@
 package permission
 
 var defaultBashAllow = []string{
-	`^git (status|diff|log|show|branch|rev-parse|describe)\b`,
+	// git: only the subcommands that are read-only for ANY arguments stay
+	// on the prefix allowlist. diff/log/show/branch are deliberately absent:
+	// a prefix regex cannot express their constraints (git branch -D x
+	// destroys a branch; git log --output=f writes a file), and the semantic
+	// read-only classifier judges them precisely instead.
+	`^git (status|rev-parse|describe)\b`,
 	`^go (test|build|vet|fmt|mod|list|env|version)\b`,
 	`^ls\b`,
 	`^pwd\b`,
