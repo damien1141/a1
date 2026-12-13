@@ -2,7 +2,7 @@
 
 <img src="assets/A1-ICON.svg" width="96" alt="A1">
 
-# A1 v2.0.1
+# A1 v3.0.0
 
 **One binary. Every model. A harness that keeps up.**
 
